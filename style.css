@@ -140,16 +140,25 @@ body {
 .kpi-box:hover { transform: translateY(-2px); }
 .kpi-box .label { font-size: 0.77rem; font-weight: 700; color: var(--muted); }
 .kpi-box .val { font-size: 1.22rem; font-weight: 900; margin-top: 3px; }
-.kpi-icon { width: 42px; height: 42px; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; color: #fff; }
+.kpi-icon { width: 42px; height: 42px; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; color: #fff; flex-shrink: 0; }
 
 .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
 
-.table-container { overflow-x: auto; background: #fff; border-radius: 15px; box-shadow: 0 8px 24px -4px rgba(15,23,42,0.06); border: 1px solid #e2e8f0; margin-bottom: 16px; }
+.table-container {
+  overflow: auto;
+  max-height: 75vh;
+  background: #fff;
+  border-radius: 15px;
+  box-shadow: 0 8px 24px -4px rgba(15,23,42,0.06);
+  border: 1px solid #e2e8f0;
+  margin-bottom: 16px;
+}
+
 table { width: 100%; border-collapse: collapse; min-width: 1460px; }
 th, td { border: 1px solid #e2e8f0; padding: 8px 6px; text-align: center; vertical-align: top; }
 thead th { background: #f1f5f9; font-size: 0.82rem; font-weight: 800; position: sticky; top: 0; z-index: 10; padding: 10px 6px; }
 tbody tr:hover { background-color: #f8fafc; }
-.col-name { min-width: 165px; text-align: right; background: #fff; position: sticky; right: 0; z-index: 5; vertical-align: middle; }
+.col-name { min-width: 165px; text-align: right; background: #fff; position: sticky; right: 0; z-index: 5; vertical-align: middle; box-shadow: -3px 0 8px rgba(15,23,42,0.05); }
 thead th.col-name { z-index: 15; background: #e2e8f0; }
 
 .emp-row-box { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
@@ -251,12 +260,6 @@ thead th.col-name { z-index: 15; background: #e2e8f0; }
   margin-bottom: 14px;
 }
 
-@media (max-width: 768px) {
-  .paid-status-banner {
-    grid-template-columns: 1fr;
-  }
-}
-
 .paid-group {
   background: #fff;
   border-radius: 13px;
@@ -267,29 +270,12 @@ thead th.col-name { z-index: 15; background: #e2e8f0; }
   gap: 6px;
 }
 
-.paid-yes-box {
-  border-color: #86efac;
-  background: #f0fdf4;
-}
-
-.paid-no-box {
-  border-color: #fecdd3;
-  background: #fff1f2;
-}
-
-.paid-box-title {
-  font-size: 0.82rem;
-  font-weight: 900;
-}
-
+.paid-yes-box { border-color: #86efac; background: #f0fdf4; }
+.paid-no-box { border-color: #fecdd3; background: #fff1f2; }
+.paid-box-title { font-size: 0.82rem; font-weight: 900; }
 .paid-yes-box .paid-box-title { color: #047857; }
 .paid-no-box .paid-box-title { color: #be123c; }
-
-.paid-names-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
+.paid-names-list { display: flex; flex-wrap: wrap; gap: 5px; }
 
 .secret-money-panel {
   margin-bottom: 16px;
@@ -314,4 +300,65 @@ thead th.col-name { z-index: 15; background: #e2e8f0; }
 }
 
 .toast.show { transform: translateY(0); opacity: 1; }
-@media print { .no-print { display: none !important; } body { background: #fff; padding: 0; } }
+
+/* تحسينات العرض على شاشة الموبايل */
+@media (max-width: 768px) {
+  body { padding: 8px; }
+
+  .hero-header { padding: 14px; border-radius: 12px; gap: 10px; }
+  .hero-header h1 { font-size: 1.04rem; }
+  .hero-header p { font-size: 0.77rem; }
+
+  .hero-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .btn-glossy { padding: 8px 10px; font-size: 0.77rem; }
+
+  .period-bar { padding: 10px 12px; gap: 10px; }
+  .month-selector-group { width: 100%; }
+  .month-select, .new-month-input { flex: 1; min-width: 120px; }
+
+  .week-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 5px;
+  }
+  .week-tab { padding: 8px 6px; font-size: 0.8rem; }
+  .week-tab.summary-tab { grid-column: span 2; }
+
+  .kpi-row { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .kpi-box { padding: 10px 12px; }
+  .kpi-box .val { font-size: 1.02rem; }
+  .kpi-icon { width: 34px; height: 34px; font-size: 0.95rem; }
+
+  .paid-status-banner { grid-template-columns: 1fr; gap: 8px; }
+
+  .table-container { max-height: 70vh; }
+  .col-name {
+    min-width: 118px;
+    max-width: 128px;
+    box-shadow: -3px 0 8px rgba(15,23,42,0.08);
+  }
+  .emp-name-input { font-size: 0.82rem; }
+  .day-cell { min-width: 138px; }
+
+  .toast {
+    left: 50%;
+    transform: translate(-50%, 90px);
+    width: max-content;
+    max-width: 90vw;
+    font-size: 0.85rem;
+  }
+  .toast.show { transform: translate(-50%, 0); }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; padding: 0; }
+  .table-container { max-height: none; overflow: visible; }
+}
