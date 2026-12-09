@@ -131,13 +131,14 @@
         <button class="btn-del-mini" style="width:auto; padding:0 10px;" onclick="toggleSecretMoneyPanel()">إخفاء ✕</button>
       </div>
       <div style="font-size:0.78rem; color:#b45309; margin-bottom:10px; font-weight:700;">
-        💡 ملاحظة: يمكنك تسجيل مبالغ الأسبوع، أو إضافة مبلغ "خصم / تسوية" في أي أسبوع من الأسابيع الأربعة لخصم أي مستحقات قديمة دون الحاجة للبحث في الشهور السابقة.
+        💡 ملاحظة: أي مبلغ يُسجل يترحّل تلقائياً للأسبوع التالي ثم للشهر التالي طالما لم يُمسح أو يُسدد في خانة "خصم / تسوية".
       </div>
       <div class="table-container" style="margin-bottom:0;">
-        <table style="min-width:1200px;">
+        <table style="min-width:1280px;">
           <thead>
             <tr>
               <th class="col-name">الاسم</th>
+              <th style="background:#fef9c3; color:#854d0e;">مرحل من السابق</th>
               <th>مبلغ أسبوع 1</th>
               <th>مبلغ أسبوع 2</th>
               <th>مبلغ أسبوع 3</th>
@@ -185,7 +186,8 @@
       { key: 'mon', label: 'الاثنين', defaultOut: '18:00' },
       { key: 'tue', label: 'الثلاثاء', defaultOut: '18:00' },
       { key: 'wed', label: 'الأربعاء', defaultOut: '18:00' },
-      { key: 'thu', label: 'الخميس', defaultOut: '18:00' }
+      { key: 'thu', label: 'الخميس', defaultOut: '18:00' },
+      { key: 'fri', label: 'الجمعة', defaultOut: '18:00' }
     ];
 
     var WEEK_LABELS = {
@@ -224,7 +226,7 @@
       var days = {};
       for (var i = 0; i < DAYS.length; i++) {
         var dKey = DAYS[i].key;
-        var pres = isPresentDefault ? (dKey !== 'thu') : false;
+        var pres = isPresentDefault ? (dKey !== 'thu' && dKey !== 'fri') : false;
         days[dKey] = {
           present: pres,
           inTime: s,
@@ -250,7 +252,7 @@
         });
       }
       return {
-        dayDefaults: { sat: e, sun: e, mon: e, tue: e, wed: e, thu: e },
+        dayDefaults: { sat: e, sun: e, mon: e, tue: e, wed: e, thu: e, fri: e },
         employees: emps
       };
     }
@@ -268,6 +270,32 @@
           w4: createWeekObject(namesList, startTime, endTime)
         }
       };
+    }
+
+    function ensureAllDaysExist() {
+      var s = state.config.start || '08:00';
+      var e = state.config.end || '18:00';
+      var mKeys = Object.keys(state.months);
+      var wKeys = ['w1', 'w2', 'w3', 'w4'];
+      for (var i = 0; i < mKeys.length; i++) {
+        var mObj = state.months[mKeys[i]];
+        if (!mObj || !mObj.weeks) continue;
+        for (var w = 0; w < wKeys.length; w++) {
+          var wk = mObj.weeks[wKeys[w]];
+          if (!wk) continue;
+          if (!wk.dayDefaults) wk.dayDefaults = {};
+          for (var d = 0; d < DAYS.length; d++) {
+            var dk = DAYS[d].key;
+            if (!wk.dayDefaults[dk]) wk.dayDefaults[dk] = e;
+            for (var empIdx = 0; empIdx < wk.employees.length; empIdx++) {
+              var emp = wk.employees[empIdx];
+              if (!emp.days[dk]) {
+                emp.days[dk] = { present: false, inTime: s, outTime: e, breakOut: '', breakIn: '', note: '' };
+              }
+            }
+          }
+        }
+      }
     }
 
     // دالة لحماية البيانات القديمة وتحويل أي خصم مسجل مسبقاً إلى نظام الـ 4 أسابيع بدون أي أخطاء
@@ -553,19 +581,25 @@
       return monthNet;
     }
 
-    // حساب الرصيد التراكمي مع خصم التسويات للأربعة أسابيع
-    function getCumulativeMoneyForEmployee(empName, upToMonthKey) {
+    // حساب الرصيد المرحّل من أسبوع لآخر ومن شهر لآخر
+    function getBalanceUpToWeek(empName, targetMonthKey, targetWeekKey, includeTargetWeek) {
       var keys = Object.keys(state.months).sort();
       var total = 0;
       var wKeys = ['w1', 'w2', 'w3', 'w4'];
+
       for (var i = 0; i < keys.length; i++) {
         var mKey = keys[i];
-        if (mKey > upToMonthKey) break;
+        if (mKey > targetMonthKey) break;
         var mObj = state.months[mKey];
         if (!mObj || !mObj.weeks) continue;
         ensureSettlementStructure(mObj);
+
         for (var w = 0; w < wKeys.length; w++) {
           var wk = wKeys[w];
+          if (mKey === targetMonthKey && !includeTargetWeek && wk === targetWeekKey) {
+            return Math.max(0, total);
+          }
+
           var emps = mObj.weeks[wk].employees || [];
           for (var e = 0; e < emps.length; e++) {
             if (emps[e].name === empName) {
@@ -573,9 +607,18 @@
             }
           }
           total -= (Number(mObj.settlementDeduct[wk][empName]) || 0);
+
+          if (mKey === targetMonthKey && includeTargetWeek && wk === targetWeekKey) {
+            return Math.max(0, total);
+          }
         }
       }
       return Math.max(0, total);
+    }
+
+    // حساب الرصيد التراكمي مع خصم التسويات للأربعة أسابيع
+    function getCumulativeMoneyForEmployee(empName, upToMonthKey) {
+      return getBalanceUpToWeek(empName, upToMonthKey, 'w4', true);
     }
 
     function isEmployeePaidInMonth(monthObj, empIdx, empName) {
@@ -669,6 +712,7 @@
             for (var i = 0; i < mKeys.length; i++) {
               ensureSettlementStructure(state.months[mKeys[i]]);
             }
+            ensureAllDaysExist();
             syncConfigInputs();
             return;
           }
@@ -726,7 +770,7 @@
           ? currentWeekObj.employees.map(function(e) { return e.name; })
           : DEFAULT_NAMES.slice();
         state.months[monthKey] = createMonthObject(monthKey, names, state.config.start, state.config.end);
-        showToast('تم فتح شهر جديد بأسماء الموظفين ومتصفر بالكامل: ' + state.months[monthKey].label);
+        showToast('تم فتح شهر جديد بأسماء الموظفين مع ترحيل الأرصدة: ' + state.months[monthKey].label);
       } else {
         showToast('تم فتح شهر: ' + state.months[monthKey].label);
       }
@@ -979,6 +1023,7 @@
 
       for (var i = 0; i < emps.length; i++) {
         var empName = emps[i].name;
+        var prevMonthsBalance = getBalanceUpToWeek(empName, state.currentMonth, 'w1', false);
         var a1 = Number(monthObj.weeks.w1.employees[i].weeklyAmount) || 0;
         var a2 = Number(monthObj.weeks.w2.employees[i].weeklyAmount) || 0;
         var a3 = Number(monthObj.weeks.w3.employees[i].weeklyAmount) || 0;
@@ -995,6 +1040,7 @@
 
         html += '<tr>' +
           '<td class="col-name"><strong>' + (i + 1) + '. ' + empName + '</strong></td>' +
+          '<td style="background:#fefce8; font-weight:800; color:#854d0e;">' + prevMonthsBalance + ' ج.م</td>' +
           '<td><input type="number" class="secret-money-input" value="' + (a1 || '') + '" placeholder="0" onchange="updateEmployeeWeekMoney(' + i + ', \'w1\', this.value)" /></td>' +
           '<td><input type="number" class="secret-money-input" value="' + (a2 || '') + '" placeholder="0" onchange="updateEmployeeWeekMoney(' + i + ', \'w2\', this.value)" /></td>' +
           '<td><input type="number" class="secret-money-input" value="' + (a3 || '') + '" placeholder="0" onchange="updateEmployeeWeekMoney(' + i + ', \'w3\', this.value)" /></td>' +
@@ -1164,6 +1210,11 @@
 
         var isPaidWeek = Boolean(emp.paid);
         var weekMoney = Number(emp.weeklyAmount) || 0;
+        ensureSettlementStructure(monthObj);
+        var weekDeduct = Number(monthObj.settlementDeduct[state.currentWeek][emp.name]) || 0;
+        var carriedOver = getBalanceUpToWeek(emp.name, state.currentMonth, state.currentWeek, false);
+        var netRunningBalance = getBalanceUpToWeek(emp.name, state.currentMonth, state.currentWeek, true);
+
         if (isPaidWeek) {
           paidNames.push(emp.name);
         } else {
@@ -1229,9 +1280,9 @@
           '</td>';
         }
 
-        var moneyBtnLabel = showSecretMoneyGlobal && weekMoney > 0
-          ? ('💰 ' + weekMoney + ' ج.م')
-          : (weekMoney > 0 ? '🔒 مبلغ مسجل' : '🔒 + مبلغ');
+        var moneyBtnLabel = showSecretMoneyGlobal && netRunningBalance > 0
+          ? ('💰 الإجمالي: ' + netRunningBalance + ' ج.م')
+          : (netRunningBalance > 0 ? '🔒 رصيد مرحّل (' + netRunningBalance + ')' : '🔒 + مبلغ');
 
         rowsHtml += '<tr>' +
           '<td class="col-name"><div class="emp-row-box">' +
@@ -1263,10 +1314,14 @@
                 '<input type="checkbox" ' + (isPaidWeek ? 'checked' : '') + ' onchange="toggleEmployeeWeekPaid(' + empIdx + ', this.checked)" />' +
                 '<span>' + (isPaidWeek ? 'تم القبض ✓' : 'لم يقبض') + '</span>' +
               '</label>' +
-              '<button class="btn-perm-pill no-print ' + (weekMoney > 0 ? 'active' : '') + '" onclick="toggleMoneyDrawer(' + empIdx + ')" title="خانة المبلغ الأسبوعي المستترة">' + moneyBtnLabel + '</button>' +
+              '<button class="btn-perm-pill no-print ' + (netRunningBalance > 0 ? 'active' : '') + '" onclick="toggleMoneyDrawer(' + empIdx + ')" title="خانة المبلغ الأسبوعي المستترة">' + moneyBtnLabel + '</button>' +
               '<div id="money_drawer_' + empIdx + '" class="perm-drawer ' + (showSecretMoneyGlobal ? 'open' : '') + '">' +
-                '<div class="perm-drawer-head"><span>💰 مبلغ هذا الأسبوع:</span></div>' +
+                (carriedOver > 0 ? '<div style="font-size:0.75rem; color:#b45309; font-weight:800; margin-bottom:4px;">مرحل من السابق: ' + carriedOver + ' ج.م</div>' : '') +
+                '<div class="perm-drawer-head"><span>💰 إضافة مبلغ هذا الأسبوع:</span></div>' +
                 '<input type="number" class="secret-money-input" value="' + (weekMoney || '') + '" placeholder="0 ج.م" onchange="updateEmployeeWeekMoney(' + empIdx + ', null, this.value)" />' +
+                '<div class="perm-drawer-head" style="margin-top:4px;"><span>✂️ سداد / خصم:</span></div>' +
+                '<input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (weekDeduct || '') + '" placeholder="0 ج.م" onchange="updateSettlementDeduct(\'' + state.currentWeek + '\', \'' + emp.name + '\', this.value)" />' +
+                '<div style="font-size:0.76rem; color:#1e40af; font-weight:900; margin-top:4px;">الرصيد المرحّل: ' + netRunningBalance + ' ج.م</div>' +
               '</div>' +
             '</div>' +
           '</td>' +
@@ -1293,7 +1348,7 @@
       var bom = String.fromCharCode(0xFEFF);
 
       var csv = bom + 'الشهر: ' + monthObj.label + ' - ' + wLabel + nl;
-      csv += 'م,الاسم,السبت,الأحد,الاثنين,الثلاثاء,الأربعاء,الخميس,قائمة الأيام (بعد تجميع الـ 10 س),قائمة الساعات الزائدة,إجمالي الساعات قبل التجميع,إجمالي الخروج والتأخير,الناتج النهائي للأسبوع,طريقة الخصم,تم القبض,المبلغ المالي' + nl;
+      csv += 'م,الاسم,السبت,الأحد,الاثنين,الثلاثاء,الأربعاء,الخميس,الجمعة,قائمة الأيام (بعد تجميع الـ 10 س),قائمة الساعات الزائدة,إجمالي الساعات قبل التجميع,إجمالي الخروج والتأخير,الناتج النهائي للأسبوع,طريقة الخصم,تم القبض,المبلغ المالي' + nl;
 
       for (var idx = 0; idx < weekObj.employees.length; idx++) {
         var emp = weekObj.employees[idx];
@@ -1401,6 +1456,7 @@
             for (var i = 0; i < mKeys.length; i++) {
               ensureSettlementStructure(state.months[mKeys[i]]);
             }
+            ensureAllDaysExist();
             saveState();
             syncConfigInputs();
             renderMonthSelector();
