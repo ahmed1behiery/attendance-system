@@ -298,7 +298,6 @@
       }
     }
 
-    // دالة لحماية البيانات القديمة وتحويل أي خصم مسجل مسبقاً إلى نظام الـ 4 أسابيع بدون أي أخطاء
     function ensureSettlementStructure(mObj) {
       if (!mObj) return;
       if (!mObj.settlementDeduct || typeof mObj.settlementDeduct !== 'object') {
@@ -581,7 +580,6 @@
       return monthNet;
     }
 
-    // حساب الرصيد المرحّل من أسبوع لآخر ومن شهر لآخر
     function getBalanceUpToWeek(empName, targetMonthKey, targetWeekKey, includeTargetWeek) {
       var keys = Object.keys(state.months).sort();
       var total = 0;
@@ -616,7 +614,6 @@
       return Math.max(0, total);
     }
 
-    // حساب الرصيد التراكمي مع خصم التسويات للأربعة أسابيع
     function getCumulativeMoneyForEmployee(empName, upToMonthKey) {
       return getBalanceUpToWeek(empName, upToMonthKey, 'w4', true);
     }
@@ -666,7 +663,6 @@
       showToast('تم حفظ المبلغ');
     }
 
-    // حفظ قيمة الخصم / التسوية للأسبوع المحدد (w1, w2, w3, w4)
     function updateSettlementDeduct(weekKey, empName, val) {
       var monthObj = state.months[state.currentMonth];
       if (!monthObj) return;
@@ -1282,7 +1278,7 @@
 
         var moneyBtnLabel = showSecretMoneyGlobal && netRunningBalance > 0
           ? ('💰 الإجمالي: ' + netRunningBalance + ' ج.م')
-          : (netRunningBalance > 0 ? '🔒 رصيد مرحّل (' + netRunningBalance + ')' : '🔒 + مبلغ');
+          : (netRunningBalance > 0 ? '🔒 مبلغ مسجل' : '🔒 + مبلغ');
 
         rowsHtml += '<tr>' +
           '<td class="col-name"><div class="emp-row-box">' +
