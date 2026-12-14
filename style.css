@@ -14,7 +14,7 @@
   --border: #cbd5e1;
 }
 
-- {
+* {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -149,15 +149,142 @@ table { width: 100%; border-collapse: collapse; min-width: 1460px; }
 th, td { border: 1px solid #e2e8f0; padding: 8px 6px; text-align: center; vertical-align: top; }
 thead th { background: #f1f5f9; font-size: 0.82rem; font-weight: 800; position: sticky; top: 0; z-index: 10; padding: 10px 6px; }
 tbody tr:hover { background-color: #f8fafc; }
-.col-name { min-width: 165px; text-align: right; background: #fff; position: sticky; right: 0; z-index: 5; vertical-align: middle; }
+.col-name { min-width: 225px; text-align: right; background: #fff; position: sticky; right: 0; z-index: 5; vertical-align: middle; }
 thead th.col-name { z-index: 15; background: #e2e8f0; }
 
 .emp-row-box { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
 .emp-num { width: 23px; height: 23px; border-radius: 6px; background: #eff6ff; color: var(--primary-dark); font-size: 0.74rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.emp-name-input { border: 1px solid transparent; background: transparent; font-weight: 800; font-size: 0.9rem; width: 100%; padding: 4px; border-radius: 6px; }
+.emp-name-input { border: 1px solid transparent; background: transparent; font-weight: 800; font-size: 0.9rem; width: 100%; min-width: 75px; padding: 4px; border-radius: 6px; }
 .emp-name-input:hover, .emp-name-input:focus { border-color: #93c5fd; background: #f8fafc; outline: none; }
 .btn-del-mini { width: 24px; height: 24px; border-radius: 6px; border: none; background: #fee2e2; color: var(--rose-dark); font-weight: 800; cursor: pointer; flex-shrink: 0; }
 .btn-del-mini:hover { background: var(--rose); color: #fff; }
+
+/* زرار الخصم بجانب كل موظف */
+.btn-deduct-emp {
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  background: #fee2e2;
+  color: var(--rose-dark);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+.btn-deduct-emp:hover {
+  background: #fecaca;
+}
+.btn-deduct-emp.has-deduct {
+  background: linear-gradient(135deg, var(--rose), var(--rose-dark));
+  color: #fff;
+  border-color: var(--rose-dark);
+  box-shadow: 0 3px 8px -2px rgba(244,63,94,0.45);
+}
+
+/* نافذة خصم الساعات اليومية */
+.deduct-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(3px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: 16px;
+}
+.deduct-modal-overlay.open {
+  display: flex;
+}
+.deduct-modal {
+  background: #fff;
+  border-radius: 16px;
+  width: 100%;
+  max-width: 520px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+}
+.deduct-modal-header {
+  background: linear-gradient(135deg, var(--rose-dark), #9f1239);
+  color: #fff;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 800;
+}
+.deduct-modal-close {
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: #fff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-weight: 800;
+}
+.deduct-modal-body {
+  padding: 16px 18px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.deduct-day-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  background: #f8fafc;
+}
+.deduct-day-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.deduct-day-name {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+.deduct-day-status {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.deduct-day-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.deduct-hours-input {
+  width: 82px;
+  padding: 6px 8px;
+  border: 1.5px solid #fda4af;
+  border-radius: 8px;
+  font-weight: 800;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--rose-dark);
+  background: #fff;
+}
+.deduct-hours-input:focus {
+  outline: none;
+  border-color: var(--rose);
+}
+.deduct-modal-footer {
+  padding: 12px 18px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 
 .day-head-wrap { display: flex; flex-direction: column; gap: 5px; align-items: center; }
 .day-bulk-pill { display: inline-flex; align-items: center; gap: 4px; background: #fff; border: 1px solid #cbd5e1; padding: 2px 7px; border-radius: 16px; font-size: 0.72rem; }
