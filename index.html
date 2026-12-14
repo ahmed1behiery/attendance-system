@@ -5,125 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>نظام ادارة الحضوروالغياب</title>
   <link rel="stylesheet" href="style.css" />
-  <style>
-    .btn-deduct-emp {
-      border: none;
-      border-radius: 8px;
-      padding: 4px 8px;
-      font-size: 0.72rem;
-      font-weight: 800;
-      cursor: pointer;
-      background: #fee2e2;
-      color: #991b1b;
-      border: 1px solid #fecaca;
-      white-space: nowrap;
-      transition: all 0.15s ease;
-    }
-    .btn-deduct-emp:hover {
-      background: #fecaca;
-    }
-    .btn-deduct-emp.has-deduct {
-      background: #e11d48;
-      color: #ffffff;
-      border-color: #be123c;
-    }
-    .deduct-modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(15, 23, 42, 0.55);
-      backdrop-filter: blur(3px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 9999;
-      padding: 16px;
-    }
-    .deduct-modal-overlay.open {
-      display: flex;
-    }
-    .deduct-modal {
-      background: #ffffff;
-      border-radius: 16px;
-      width: 100%;
-      max-width: 520px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
-      overflow: hidden;
-      border: 1px solid #e2e8f0;
-    }
-    .deduct-modal-header {
-      background: linear-gradient(135deg, #be123c, #9f1239);
-      color: #ffffff;
-      padding: 14px 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-weight: 800;
-    }
-    .deduct-modal-close {
-      background: rgba(255, 255, 255, 0.2);
-      border: none;
-      color: #ffffff;
-      border-radius: 8px;
-      padding: 4px 10px;
-      cursor: pointer;
-      font-weight: 800;
-    }
-    .deduct-modal-body {
-      padding: 16px 18px;
-      max-height: 70vh;
-      overflow-y: auto;
-    }
-    .deduct-day-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 9px 12px;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      margin-bottom: 8px;
-      background: #f8fafc;
-    }
-    .deduct-day-info {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-    .deduct-day-name {
-      font-weight: 800;
-      font-size: 0.9rem;
-      color: #0f172a;
-    }
-    .deduct-day-status {
-      font-size: 0.74rem;
-      color: #64748b;
-    }
-    .deduct-day-input-wrap {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .deduct-hours-input {
-      width: 82px;
-      padding: 6px 8px;
-      border: 1.5px solid #fda4af;
-      border-radius: 8px;
-      font-weight: 800;
-      text-align: center;
-      font-size: 0.9rem;
-      color: #9f1239;
-      background: #ffffff;
-    }
-    .deduct-modal-footer {
-      padding: 12px 18px;
-      background: #f8fafc;
-      border-top: 1px solid #e2e8f0;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-  </style>
 </head>
 <body>
   <div class="container">
@@ -759,7 +640,6 @@
       return monthNet;
     }
 
-    /* وظائف نافذة الخصم اليومي بالساعات */
     function openDeductModal(empIdx) {
       var weekObj = getCurrentWeekObj();
       if (!weekObj || !weekObj.employees[empIdx]) return;
@@ -1491,7 +1371,8 @@
         '<th class="summary-cell" style="background:#f0f9ff;">قائمة الساعات<br><small>(الساعات الزيادة بعد الـ 10 س)</small></th>' +
         '<th class="summary-cell">الخروج / التأخير / الخصم<br><small>(يُخصم من الساعات أولاً)</small></th>' +
         '<th class="summary-cell">الناتج النهائي للأسبوع<br><small>(أيام + ساعات صافية)</small></th>' +
-        '<th class="summary-cell">تم القبض<br><small>(صح / خطأ + مبلغ سري)</small></th>';
+        '<th class="summary-cell">تم القبض<br><small>(صح / خطأ + مبلغ سري)</small></th>' +
+        '<th class="summary-cell no-print">خصم الساعات<br><small>(حسب اليوم)</small></th>';
       tr.innerHTML = headHtml;
 
       var tbody = document.getElementById('tableBody');
@@ -1595,7 +1476,6 @@
           '<td class="col-name"><div class="emp-row-box">' +
             '<span class="emp-num">' + (empIdx + 1) + '</span>' +
             '<input class="emp-name-input" type="text" value="' + emp.name + '" onchange="updateEmployeeName(' + empIdx + ', this.value)" />' +
-            '<button class="btn-deduct-emp no-print ' + (w.rawManualDeductMins > 0 ? 'has-deduct' : '') + '" onclick="openDeductModal(' + empIdx + ')" title="خصم ساعات حسب اليوم">' + deductBtnLabel + '</button>' +
             '<button class="btn-del-mini no-print" onclick="deleteEmployee(' + empIdx + ')" title="حذف الاسم من هذا الأسبوع فقط">✕</button>' +
           '</div></td>' +
           cellsHtml +
@@ -1633,6 +1513,9 @@
                 '<div style="font-size:0.76rem; color:#1e40af; font-weight:900; margin-top:4px;">الرصيد المرحّل: ' + netRunningBalance + ' ج.م</div>' +
               '</div>' +
             '</div>' +
+          '</td>' +
+          '<td class="summary-cell no-print">' +
+            '<button class="btn-deduct-emp ' + (w.rawManualDeductMins > 0 ? 'has-deduct' : '') + '" onclick="openDeductModal(' + empIdx + ')" title="خصم ساعات حسب اليوم">' + deductBtnLabel + '</button>' +
           '</td>' +
         '</tr>';
       }
