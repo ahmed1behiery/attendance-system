@@ -5,6 +5,125 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>نظام ادارة الحضوروالغياب</title>
   <link rel="stylesheet" href="style.css" />
+  <style>
+    .btn-deduct-emp {
+      border: none;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      cursor: pointer;
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .btn-deduct-emp:hover {
+      background: #fecaca;
+    }
+    .btn-deduct-emp.has-deduct {
+      background: #e11d48;
+      color: #ffffff;
+      border-color: #be123c;
+    }
+    .deduct-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 16px;
+    }
+    .deduct-modal-overlay.open {
+      display: flex;
+    }
+    .deduct-modal {
+      background: #ffffff;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 520px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+      overflow: hidden;
+      border: 1px solid #e2e8f0;
+    }
+    .deduct-modal-header {
+      background: linear-gradient(135deg, #be123c, #9f1239);
+      color: #ffffff;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 800;
+    }
+    .deduct-modal-close {
+      background: rgba(255, 255, 255, 0.2);
+      border: none;
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 4px 10px;
+      cursor: pointer;
+      font-weight: 800;
+    }
+    .deduct-modal-body {
+      padding: 16px 18px;
+      max-height: 70vh;
+      overflow-y: auto;
+    }
+    .deduct-day-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: #f8fafc;
+    }
+    .deduct-day-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .deduct-day-name {
+      font-weight: 800;
+      font-size: 0.9rem;
+      color: #0f172a;
+    }
+    .deduct-day-status {
+      font-size: 0.74rem;
+      color: #64748b;
+    }
+    .deduct-day-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .deduct-hours-input {
+      width: 82px;
+      padding: 6px 8px;
+      border: 1.5px solid #fda4af;
+      border-radius: 8px;
+      font-weight: 800;
+      text-align: center;
+      font-size: 0.9rem;
+      color: #9f1239;
+      background: #ffffff;
+    }
+    .deduct-modal-footer {
+      padding: 12px 18px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
 </head>
 <body>
   <div class="container">
@@ -107,7 +226,7 @@
         <div class="kpi-icon btn-blue" style="background:linear-gradient(135deg,#0284c7,#0369a1);">⏳</div>
       </div>
       <div class="kpi-box">
-        <div><div class="label">إجمالي الخروج وسط اليوم والتأخير</div><div class="val" id="kpiTotalExit" style="color:var(--rose-dark);">0 س</div></div>
+        <div><div class="label">إجمالي الخروج وسط اليوم والتأخير والخصم</div><div class="val" id="kpiTotalExit" style="color:var(--rose-dark);">0 س</div></div>
         <div class="kpi-icon btn-rose">🚪</div>
       </div>
     </div>
@@ -177,6 +296,24 @@
     </div>
   </div>
 
+  <!-- نافذة خصم الساعات لكل يوم -->
+  <div id="deductModalOverlay" class="deduct-modal-overlay no-print" onclick="if(event.target===this) closeDeductModal()">
+    <div class="deduct-modal">
+      <div class="deduct-modal-header">
+        <span id="deductModalTitle">✂️ خصم الساعات</span>
+        <button class="deduct-modal-close" onclick="closeDeductModal()">✕</button>
+      </div>
+      <div class="deduct-modal-body" id="deductModalBody"></div>
+      <div class="deduct-modal-footer">
+        <div id="deductModalTotalInfo" style="font-weight:800; font-size:0.85rem; color:#9f1239;"></div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-glossy btn-rose" style="padding:6px 12px; font-size:0.8rem;" onclick="clearAllEmpDeducts()">مسح خصومات الأسبوع</button>
+          <button class="btn-glossy btn-dark" style="padding:6px 14px; font-size:0.8rem;" onclick="closeDeductModal()">تم / إغلاق</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toastBox" class="toast">تم الحفظ بنجاح ✨</div>
 
   <script>
@@ -210,6 +347,7 @@
     ];
 
     var showSecretMoneyGlobal = false;
+    var activeDeductEmpIdx = null;
 
     function formatMonthLabel(monthKey) {
       var parts = monthKey.split('-');
@@ -233,6 +371,7 @@
           outTime: e,
           breakOut: '',
           breakIn: '',
+          deductHours: 0,
           note: ''
         };
       }
@@ -290,7 +429,9 @@
             for (var empIdx = 0; empIdx < wk.employees.length; empIdx++) {
               var emp = wk.employees[empIdx];
               if (!emp.days[dk]) {
-                emp.days[dk] = { present: false, inTime: s, outTime: e, breakOut: '', breakIn: '', note: '' };
+                emp.days[dk] = { present: false, inTime: s, outTime: e, breakOut: '', breakIn: '', deductHours: 0, note: '' };
+              } else if (typeof emp.days[dk].deductHours === 'undefined') {
+                emp.days[dk].deductHours = 0;
               }
             }
           }
@@ -413,6 +554,8 @@
     }
 
     function calculateDay(dayObj, config) {
+      var manualDeductMins = dayObj ? Math.max(0, Math.round((Number(dayObj.deductHours) || 0) * 60)) : 0;
+
       if (!dayObj || !dayObj.present) {
         return {
           present: false,
@@ -421,7 +564,8 @@
           overtimeMins: 0,
           exitMins: 0,
           lateOrEarlyMins: 0,
-          missingMins: 0
+          manualDeductMins: manualDeductMins,
+          missingMins: manualDeductMins
         };
       }
       var bounds = getShiftBounds(config);
@@ -459,7 +603,8 @@
           overtimeMins: 0,
           exitMins: exitMins,
           lateOrEarlyMins: 0,
-          missingMins: exitMins
+          manualDeductMins: manualDeductMins,
+          missingMins: exitMins + manualDeductMins
         };
       }
 
@@ -467,7 +612,7 @@
       var morningLate = rawLate > config.graceMinutes ? rawLate : 0;
       var earlyLeave = Math.max(0, shiftEnd - actualOut);
       var lateOrEarlyMins = morningLate + earlyLeave;
-      var missingMins = exitMins + lateOrEarlyMins;
+      var missingMins = exitMins + lateOrEarlyMins + manualDeductMins;
       var overtimeMins = Math.max(0, actualOut - shiftEnd);
 
       return {
@@ -477,16 +622,18 @@
         overtimeMins: overtimeMins,
         exitMins: exitMins,
         lateOrEarlyMins: lateOrEarlyMins,
+        manualDeductMins: manualDeductMins,
         missingMins: missingMins
       };
     }
 
-    function buildWeekOrMonthSummary(rawFullDays, rawPartialHoursMins, rawOTMins, rawExitMins, rawLateMins, config) {
+    function buildWeekOrMonthSummary(rawFullDays, rawPartialHoursMins, rawOTMins, rawExitMins, rawLateMins, rawManualDeductMins, config) {
       var bounds = getShiftBounds(config);
       var standardDayMins = bounds.standardDayMins;
 
       var totalEarnedHoursMins = rawPartialHoursMins + rawOTMins;
-      var totalDeductMins = rawExitMins + rawLateMins;
+      var manualDeduct = rawManualDeductMins || 0;
+      var totalDeductMins = rawExitMins + rawLateMins + manualDeduct;
 
       var deductionSourceText = 'بدون خروج أو خصومات';
       if (totalDeductMins > 0) {
@@ -521,6 +668,7 @@
       if (rawFullDays > 0) detailsParts.push('أيام أصلية: ' + rawFullDays);
       if (totalEarnedHoursMins > 0) detailsParts.push('مجموع الساعات قبل التجميع: ' + formatMins(totalEarnedHoursMins));
       if (extraDaysAddedFromHours > 0) detailsParts.push('أُضيف +' + extraDaysAddedFromHours + ' يوم من الساعات');
+      if (manualDeduct > 0) detailsParts.push('خصم يدوي: -' + formatMins(manualDeduct));
 
       return {
         rawFullDays: rawFullDays,
@@ -529,6 +677,7 @@
         totalEarnedHoursMins: totalEarnedHoursMins,
         rawExitMins: rawExitMins,
         rawLateMins: rawLateMins,
+        rawManualDeductMins: manualDeduct,
         totalDeductMins: totalDeductMins,
         presentDays: finalDaysInColumn,
         remainingHoursMins: finalHoursInColumn,
@@ -545,12 +694,14 @@
       var rawOTMins = 0;
       var rawExitMins = 0;
       var rawLateMins = 0;
+      var rawManualDeductMins = 0;
       var perDay = {};
 
       for (var i = 0; i < DAYS.length; i++) {
         var d = DAYS[i];
         var res = calculateDay(emp.days[d.key], config);
         perDay[d.key] = res;
+        rawManualDeductMins += res.manualDeductMins;
         if (res.present) {
           rawExitMins += res.exitMins;
           if (res.isHoursOnly) {
@@ -563,7 +714,7 @@
         }
       }
 
-      var summary = buildWeekOrMonthSummary(rawFullDays, rawPartialHoursMins, rawOTMins, rawExitMins, rawLateMins, config);
+      var summary = buildWeekOrMonthSummary(rawFullDays, rawPartialHoursMins, rawOTMins, rawExitMins, rawLateMins, rawManualDeductMins, config);
       summary.perDay = perDay;
       return summary;
     }
@@ -575,6 +726,7 @@
       var totalRawOT = 0;
       var totalRawExit = 0;
       var totalRawLate = 0;
+      var totalRawManualDeduct = 0;
       var totalMonthAmount = 0;
       var paidWeeksCount = 0;
       var weeksBreakdown = {};
@@ -592,6 +744,7 @@
           totalRawOT += res.rawOTMins;
           totalRawExit += res.rawExitMins;
           totalRawLate += res.rawLateMins;
+          totalRawManualDeduct += res.rawManualDeductMins;
           totalMonthAmount += res.weeklyAmount;
           if (res.paid) paidWeeksCount++;
         } else {
@@ -599,11 +752,103 @@
         }
       }
 
-      var monthNet = buildWeekOrMonthSummary(totalRawDays, totalRawPartialMins, totalRawOT, totalRawExit, totalRawLate, config);
+      var monthNet = buildWeekOrMonthSummary(totalRawDays, totalRawPartialMins, totalRawOT, totalRawExit, totalRawLate, totalRawManualDeduct, config);
       monthNet.weeksBreakdown = weeksBreakdown;
       monthNet.totalMonthAmount = totalMonthAmount;
       monthNet.paidWeeksCount = paidWeeksCount;
       return monthNet;
+    }
+
+    /* وظائف نافذة الخصم اليومي بالساعات */
+    function openDeductModal(empIdx) {
+      var weekObj = getCurrentWeekObj();
+      if (!weekObj || !weekObj.employees[empIdx]) return;
+      activeDeductEmpIdx = empIdx;
+      renderDeductModalContent();
+      document.getElementById('deductModalOverlay').classList.add('open');
+    }
+
+    function closeDeductModal() {
+      activeDeductEmpIdx = null;
+      document.getElementById('deductModalOverlay').classList.remove('open');
+    }
+
+    function renderDeductModalContent() {
+      if (activeDeductEmpIdx === null) return;
+      var weekObj = getCurrentWeekObj();
+      if (!weekObj || !weekObj.employees[activeDeductEmpIdx]) return;
+      var emp = weekObj.employees[activeDeductEmpIdx];
+      var wCalc = calculateEmployeeWeek(emp, state.config);
+
+      document.getElementById('deductModalTitle').textContent = '✂️ خصم ساعات: ' + emp.name + ' (' + WEEK_LABELS[state.currentWeek] + ')';
+
+      var html = '<div style="font-size:0.78rem; color:#475569; margin-bottom:10px; font-weight:700;">' +
+        'اكتب عدد الساعات المراد خصمها في أي يوم (مثلاً: 1 أو 0.5 لنصف ساعة)، وسيتم خصمها من الساعات أولاً ثم من الأيام.' +
+      '</div>';
+
+      for (var i = 0; i < DAYS.length; i++) {
+        var d = DAYS[i];
+        var dayData = emp.days[d.key];
+        var dayCalc = wCalc.perDay[d.key];
+        var deductVal = Number(dayData.deductHours) || 0;
+
+        var statusText = 'غائب';
+        if (dayData.present) {
+          if (dayCalc.isHoursOnly) {
+            statusText = 'حاضر ساعات (' + formatMins(dayCalc.workedMins) + ')';
+          } else {
+            statusText = 'يوم كامل (' + dayData.inTime + ' - ' + dayData.outTime + ')';
+            if (dayCalc.overtimeMins > 0) statusText += ' | إضافي +' + formatMins(dayCalc.overtimeMins);
+          }
+        }
+
+        html += '<div class="deduct-day-row">' +
+          '<div class="deduct-day-info">' +
+            '<span class="deduct-day-name">' + d.label + '</span>' +
+            '<span class="deduct-day-status">' + statusText + '</span>' +
+          '</div>' +
+          '<div class="deduct-day-input-wrap">' +
+            '<input type="number" step="0.5" min="0" class="deduct-hours-input" value="' + (deductVal > 0 ? deductVal : '') + '" placeholder="0" oninput="setEmpDayDeduct(' + activeDeductEmpIdx + ', \'' + d.key + '\', this.value)" />' +
+            '<span style="font-size:0.8rem; font-weight:700; color:#64748b;">ساعة</span>' +
+          '</div>' +
+        '</div>';
+      }
+
+      document.getElementById('deductModalBody').innerHTML = html;
+      document.getElementById('deductModalTotalInfo').textContent =
+        'إجمالي الخصم اليدوي: ' + (wCalc.rawManualDeductMins > 0 ? formatMins(wCalc.rawManualDeductMins) : '0 س') +
+        ' | الصافي: ' + wCalc.finalNetLabel;
+    }
+
+    function setEmpDayDeduct(empIdx, dayKey, val) {
+      var weekObj = getCurrentWeekObj();
+      if (!weekObj || !weekObj.employees[empIdx]) return;
+      var num = Math.max(0, parseFloat(val) || 0);
+      weekObj.employees[empIdx].days[dayKey].deductHours = num;
+      saveState();
+      renderAll();
+      var emp = weekObj.employees[empIdx];
+      var wCalc = calculateEmployeeWeek(emp, state.config);
+      var infoEl = document.getElementById('deductModalTotalInfo');
+      if (infoEl) {
+        infoEl.textContent =
+          'إجمالي الخصم اليدوي: ' + (wCalc.rawManualDeductMins > 0 ? formatMins(wCalc.rawManualDeductMins) : '0 س') +
+          ' | الصافي: ' + wCalc.finalNetLabel;
+      }
+    }
+
+    function clearAllEmpDeducts() {
+      if (activeDeductEmpIdx === null) return;
+      var weekObj = getCurrentWeekObj();
+      if (!weekObj || !weekObj.employees[activeDeductEmpIdx]) return;
+      var emp = weekObj.employees[activeDeductEmpIdx];
+      for (var i = 0; i < DAYS.length; i++) {
+        emp.days[DAYS[i].key].deductHours = 0;
+      }
+      saveState();
+      renderAll();
+      renderDeductModalContent();
+      showToast('تم مسح خصومات ' + emp.name + ' لهذا الأسبوع');
     }
 
     function getBalanceUpToWeek(empName, targetMonthKey, targetWeekKey, includeTargetWeek) {
@@ -1130,7 +1375,7 @@
         '<th>الأسبوع الرابع<br><small>(الصافي بعد التجميع)</small></th>' +
         '<th class="summary-cell">إجمالي الأيام بالشهر<br><small>(شامل تجميع كل 10 س)</small></th>' +
         '<th class="summary-cell" style="background:#f0f9ff;">صافي الساعات المتبقية<br><small>(الزيادة عن الـ 10 س)</small></th>' +
-        '<th class="summary-cell">إجمالي الخروج والتأخير</th>' +
+        '<th class="summary-cell">إجمالي الخروج والتأخير والخصم</th>' +
         '<th class="summary-cell">الناتج النهائي للشهر<br><small>(أيام + ساعات)</small></th>' +
         '<th class="summary-cell">تم القبض (نهاية الشهر)' + (showSecretMoneyGlobal ? '<br><small>+ الخزنة والخصومات</small>' : '') + '</th>';
 
@@ -1162,7 +1407,7 @@
             '<div style="font-weight:800; font-size:0.85rem; margin-bottom:4px;">' + wRes.finalNetLabel + '</div>' +
             '<div class="badges-wrap">' +
               (wRes.totalEarnedHoursMins > 0 ? '<span class="mini-badge b-hours">ساعات: ' + formatMins(wRes.totalEarnedHoursMins) + '</span>' : '') +
-              (wRes.totalDeductMins > 0 ? '<span class="mini-badge b-exit">خروج/تأخير: -' + formatMins(wRes.totalDeductMins) + '</span>' : '') +
+              (wRes.totalDeductMins > 0 ? '<span class="mini-badge b-exit">خصم/خروج: -' + formatMins(wRes.totalDeductMins) + '</span>' : '') +
               (wRes.paid ? '<span class="mini-badge b-ot">✓ قبض</span>' : '') +
               (showSecretMoneyGlobal && wRes.weeklyAmount > 0 ? '<span class="mini-badge b-note">💰 ' + wRes.weeklyAmount + ' ج</span>' : '') +
             '</div>' +
@@ -1244,7 +1489,7 @@
       headHtml +=
         '<th class="summary-cell">قائمة الأيام<br><small>(الأيام + كل 10 ساعات = يوم)</small></th>' +
         '<th class="summary-cell" style="background:#f0f9ff;">قائمة الساعات<br><small>(الساعات الزيادة بعد الـ 10 س)</small></th>' +
-        '<th class="summary-cell">الخروج وسط اليوم / تأخير<br><small>(يُخصم من الساعات أولاً)</small></th>' +
+        '<th class="summary-cell">الخروج / التأخير / الخصم<br><small>(يُخصم من الساعات أولاً)</small></th>' +
         '<th class="summary-cell">الناتج النهائي للأسبوع<br><small>(أيام + ساعات صافية)</small></th>' +
         '<th class="summary-cell">تم القبض<br><small>(صح / خطأ + مبلغ سري)</small></th>';
       tr.innerHTML = headHtml;
@@ -1309,6 +1554,10 @@
             if (dayData.note) badges += '<span class="mini-badge b-note">' + dayData.note + '</span>';
           }
 
+          if (calc.manualDeductMins > 0) {
+            badges += '<span class="mini-badge b-miss">✂️ خصم: -' + formatMins(calc.manualDeductMins) + '</span>';
+          }
+
           var permBtnLabel = hasBreak ? ('🚪 خرج ' + formatMins(calc.exitMins)) : '🚪 + خروج وسط اليوم';
 
           cellsHtml += '<td class="day-cell ' + cellClass + '">' +
@@ -1330,7 +1579,7 @@
                 '<div class="t-row"><span>رجع:</span><input type="time" value="' + (dayData.breakIn || '') + '" onchange="onCellChange(' + empIdx + ', \'' + dayInfo.key + '\', \'breakIn\', this.value)" /></div>' +
               '</div>' +
               '<div class="badges-wrap">' + badges + '</div>'
-            ) : '') +
+            ) : (calc.manualDeductMins > 0 ? '<div class="badges-wrap">' + badges + '</div>' : '')) +
           '</td>';
         }
 
@@ -1338,10 +1587,15 @@
           ? ('💰 الإجمالي: ' + netRunningBalance + ' ج.م')
           : (netRunningBalance > 0 ? '🔒 مبلغ مسجل' : '🔒 + مبلغ');
 
+        var deductBtnLabel = w.rawManualDeductMins > 0
+          ? ('✂️ الخصم (-' + formatMins(w.rawManualDeductMins) + ')')
+          : '✂️ الخصم';
+
         rowsHtml += '<tr>' +
           '<td class="col-name"><div class="emp-row-box">' +
             '<span class="emp-num">' + (empIdx + 1) + '</span>' +
             '<input class="emp-name-input" type="text" value="' + emp.name + '" onchange="updateEmployeeName(' + empIdx + ', this.value)" />' +
+            '<button class="btn-deduct-emp no-print ' + (w.rawManualDeductMins > 0 ? 'has-deduct' : '') + '" onclick="openDeductModal(' + empIdx + ')" title="خصم ساعات حسب اليوم">' + deductBtnLabel + '</button>' +
             '<button class="btn-del-mini no-print" onclick="deleteEmployee(' + empIdx + ')" title="حذف الاسم من هذا الأسبوع فقط">✕</button>' +
           '</div></td>' +
           cellsHtml +
@@ -1356,6 +1610,7 @@
           '<td class="summary-cell">' +
             '<div style="font-size:0.92rem; font-weight:800; color:var(--rose-dark);">' + (w.totalDeductMins > 0 ? '-' + formatMins(w.totalDeductMins) : '0 س') + '</div>' +
             (w.rawExitMins > 0 ? '<div class="sub-detail" style="color:#c2410c;">خروج وسط اليوم: ' + formatMins(w.rawExitMins) + '</div>' : '') +
+            (w.rawManualDeductMins > 0 ? '<div class="sub-detail" style="color:#be123c;">خصم ساعات: ' + formatMins(w.rawManualDeductMins) + '</div>' : '') +
           '</td>' +
           '<td class="summary-cell"><div class="final-net-card">' +
             '<div class="final-net-main">' + w.finalNetLabel + '</div>' +
@@ -1402,7 +1657,7 @@
       var bom = String.fromCharCode(0xFEFF);
 
       var csv = bom + 'الشهر: ' + monthObj.label + ' - ' + wLabel + nl;
-      csv += 'م,الاسم,السبت,الأحد,الاثنين,الثلاثاء,الأربعاء,الخميس,الجمعة,قائمة الأيام (بعد تجميع الـ 10 س),قائمة الساعات الزائدة,إجمالي الساعات قبل التجميع,إجمالي الخروج والتأخير,الناتج النهائي للأسبوع,طريقة الخصم,تم القبض,المبلغ المالي' + nl;
+      csv += 'م,الاسم,السبت,الأحد,الاثنين,الثلاثاء,الأربعاء,الخميس,الجمعة,قائمة الأيام (بعد تجميع الـ 10 س),قائمة الساعات الزائدة,إجمالي الساعات قبل التجميع,إجمالي الخروج والتأخير والخصم,الناتج النهائي للأسبوع,طريقة الخصم,تم القبض,المبلغ المالي' + nl;
 
       for (var idx = 0; idx < weekObj.employees.length; idx++) {
         var emp = weekObj.employees[idx];
@@ -1412,14 +1667,15 @@
           var dk = DAYS[d].key;
           var dd = emp.days[dk];
           var cDay = w.perDay[dk];
+          var deductNote = cDay.manualDeductMins > 0 ? (' [خصم ' + formatMins(cDay.manualDeductMins) + ']') : '';
           if (!dd.present) {
-            dayCols.push('"غائب"');
+            dayCols.push('"غائب' + deductNote + '"');
           } else {
             var exitNote = cDay.exitMins > 0 ? (' [خرج ' + formatMins(cDay.exitMins) + ']') : '';
             if (cDay.isHoursOnly) {
-              dayCols.push('"ساعات: ' + formatMins(cDay.workedMins) + exitNote + '"');
+              dayCols.push('"ساعات: ' + formatMins(cDay.workedMins) + exitNote + deductNote + '"');
             } else {
-              dayCols.push('"يوم كامل (' + dd.inTime + '-' + dd.outTime + ')' + exitNote + '"');
+              dayCols.push('"يوم كامل (' + dd.inTime + '-' + dd.outTime + ')' + exitNote + deductNote + '"');
             }
           }
         }
@@ -1452,7 +1708,7 @@
       var csv = bom + 'تقرير الشهر الكامل: ' + monthObj.label + ' (' + monthObj.key + ')' + nl + nl;
 
       csv += '=== ملخص الشهر التجميعي (حصيلة الـ 4 أسابيع) ===' + nl;
-      csv += 'م,الاسم,الأسبوع 1,الأسبوع 2,الأسبوع 3,الأسبوع 4,إجمالي الأيام (بعد تجميع الـ 10 س),صافي الساعات الزائدة,إجمالي الخروج والتأخير بالشهر,الناتج النهائي للشهر,تفاصيل الخصم,تم القبض بالشهر,إجمالي مبالغ الشهر,إجمالي خصم التسوية,الصافي التراكمي' + nl;
+      csv += 'م,الاسم,الأسبوع 1,الأسبوع 2,الأسبوع 3,الأسبوع 4,إجمالي الأيام (بعد تجميع الـ 10 س),صافي الساعات الزائدة,إجمالي الخروج والتأخير والخصم بالشهر,الناتج النهائي للشهر,تفاصيل الخصم,تم القبض بالشهر,إجمالي مبالغ الشهر,إجمالي خصم التسوية,الصافي التراكمي' + nl;
 
       var names = getUniqueMonthEmployeeNames(monthObj);
       for (var i = 0; i < names.length; i++) {
