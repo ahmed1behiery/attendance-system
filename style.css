@@ -149,28 +149,26 @@ table { width: 100%; border-collapse: collapse; min-width: 1460px; }
 th, td { border: 1px solid #e2e8f0; padding: 8px 6px; text-align: center; vertical-align: top; }
 thead th { background: #f1f5f9; font-size: 0.82rem; font-weight: 800; position: sticky; top: 0; z-index: 10; padding: 10px 6px; }
 tbody tr:hover { background-color: #f8fafc; }
-.col-name { min-width: 225px; text-align: right; background: #fff; position: sticky; right: 0; z-index: 5; vertical-align: middle; }
+.col-name { min-width: 165px; text-align: right; background: #fff; position: sticky; right: 0; z-index: 5; vertical-align: middle; }
 thead th.col-name { z-index: 15; background: #e2e8f0; }
 
 .emp-row-box { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
 .emp-num { width: 23px; height: 23px; border-radius: 6px; background: #eff6ff; color: var(--primary-dark); font-size: 0.74rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.emp-name-input { border: 1px solid transparent; background: transparent; font-weight: 800; font-size: 0.9rem; width: 100%; min-width: 75px; padding: 4px; border-radius: 6px; }
+.emp-name-input { border: 1px solid transparent; background: transparent; font-weight: 800; font-size: 0.9rem; width: 100%; padding: 4px; border-radius: 6px; }
 .emp-name-input:hover, .emp-name-input:focus { border-color: #93c5fd; background: #f8fafc; outline: none; }
 .btn-del-mini { width: 24px; height: 24px; border-radius: 6px; border: none; background: #fee2e2; color: var(--rose-dark); font-weight: 800; cursor: pointer; flex-shrink: 0; }
 .btn-del-mini:hover { background: var(--rose); color: #fff; }
 
-/* زرار الخصم بجانب كل موظف */
 .btn-deduct-emp {
   border: 1px solid #fecaca;
   border-radius: 8px;
-  padding: 4px 8px;
-  font-size: 0.72rem;
+  padding: 6px 10px;
+  font-size: 0.75rem;
   font-weight: 800;
   cursor: pointer;
   background: #fee2e2;
   color: var(--rose-dark);
   white-space: nowrap;
-  flex-shrink: 0;
   transition: all 0.15s ease;
 }
 .btn-deduct-emp:hover {
@@ -183,7 +181,6 @@ thead th.col-name { z-index: 15; background: #e2e8f0; }
   box-shadow: 0 3px 8px -2px rgba(244,63,94,0.45);
 }
 
-/* نافذة خصم الساعات اليومية */
 .deduct-modal-overlay {
   position: fixed;
   inset: 0;
