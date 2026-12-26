@@ -1950,6 +1950,65 @@
       renderSecretMoneyTable();
     }
 
+    function isNativeCapacitorApp() {
+      return Boolean(
+        window.Capacitor &&
+        typeof window.Capacitor.isNativePlatform === 'function' &&
+        window.Capacitor.isNativePlatform()
+      );
+    }
+
+    function saveOrShareTextFile(fileName, content, mimeType, successMsg) {
+      var safeName = String(fileName).replace(/[\\/:*?"<>|]/g, '_');
+
+      if (isNativeCapacitorApp() && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem && window.Capacitor.Plugins.Share) {
+        var Filesystem = window.Capacitor.Plugins.Filesystem;
+        var Share = window.Capacitor.Plugins.Share;
+        Filesystem.writeFile({
+          path: safeName,
+          data: content,
+          directory: 'CACHE',
+          encoding: 'utf8',
+          recursive: true
+        }).then(function() {
+          return Filesystem.getUri({ directory: 'CACHE', path: safeName });
+        }).then(function(uriRes) {
+          return Share.share({
+            title: safeName,
+            url: uriRes.uri,
+            dialogTitle: 'حفظ أو مشاركة الملف'
+          });
+        }).then(function() {
+          if (successMsg) showToast(successMsg);
+        }).catch(function(err) {
+          var errText = err && err.message ? String(err.message) : '';
+          if (errText.toLowerCase().indexOf('cancel') !== -1) return;
+          // Fallback attempt to save directly to Documents
+          Filesystem.writeFile({
+            path: safeName,
+            data: content,
+            directory: 'DOCUMENTS',
+            encoding: 'utf8',
+            recursive: true
+          }).then(function() {
+            showToast('تم حفظ الملف داخل مجلد المستندات: ' + safeName);
+          }).catch(function() {
+            showToast('تعذّر حفظ الملف على الجهاز');
+          });
+        });
+        return;
+      }
+
+      var blob = new Blob([content], { type: mimeType });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = safeName;
+      a.click();
+      setTimeout(function() { URL.revokeObjectURL(url); }, 1500);
+      if (successMsg) showToast(successMsg);
+    }
+
     function exportCurrentWeekCSV() {
       var monthObj = state.months[state.currentMonth];
       var weekObj = getCurrentWeekObj();
@@ -1995,11 +2054,12 @@
         ].join(',') + nl;
       }
 
-      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'كشف_' + monthObj.label + '_' + wLabel + '.csv';
-      a.click();
+      saveOrShareTextFile(
+        'كشف_' + monthObj.label + '_' + wLabel + '.csv',
+        csv,
+        'text/csv;charset=utf-8;',
+        'تم تجهيز كشف الأسبوع بنجاح'
+      );
     }
 
     function exportFullMonthExcel() {
@@ -2037,22 +2097,22 @@
         ].join(',') + nl;
       }
 
-      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'شيت_شهر_' + monthObj.label + '_كامل_بالأسابيع.csv';
-      a.click();
-      showToast('تم تصدير شيت الشهر الكامل بنجاح');
+      saveOrShareTextFile(
+        'شيت_شهر_' + monthObj.label + '_كامل_بالأسابيع.csv',
+        csv,
+        'text/csv;charset=utf-8;',
+        'تم تصدير شيت الشهر الكامل بنجاح'
+      );
     }
 
     function downloadBackupFile() {
       var dataStr = JSON.stringify(state, null, 2);
-      var blob = new Blob([dataStr], { type: 'application/json;charset=utf-8;' });
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'أرشيف_الحضور_كل_الشهور.json';
-      a.click();
-      showToast('تم تحميل ملف الأرشيف للاحتفاظ به على جهازك');
+      saveOrShareTextFile(
+        'أرشيف_الحضور_كل_الشهور.json',
+        dataStr,
+        'application/json;charset=utf-8;',
+        'تم تجهيز ملف الأرشيف للاحتفاظ به على جهازك'
+      );
     }
 
     function importBackupFile(event) {
@@ -2088,7 +2148,8 @@
     }
 
     function isStandaloneMode() {
-      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      return isNativeCapacitorApp() ||
+             (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
              window.navigator.standalone === true;
     }
 
@@ -2129,7 +2190,10 @@
       var badge = document.getElementById('offlineStatusBadge');
       if (!badge) return;
       badge.classList.remove('is-ready', 'is-offline');
-      if (!navigator.onLine) {
+      if (isNativeCapacitorApp()) {
+        badge.textContent = 'تطبيق يعمل بدون إنترنت — البيانات محفوظة على جهازك';
+        badge.classList.add('is-ready');
+      } else if (!navigator.onLine) {
         badge.textContent = 'وضع عدم الاتصال — يعمل والبيانات محفوظة على جهازك';
         badge.classList.add('is-offline');
       } else if (swReady || (navigator.serviceWorker && navigator.serviceWorker.controller)) {
@@ -2143,6 +2207,14 @@
     function initPWA() {
       updateInstallButtonUI();
       updateOfflineBadge(false);
+
+      if (isNativeCapacitorApp()) {
+        // Native Android APK already bundles all web assets locally; no service worker needed.
+        if (navigator.storage && typeof navigator.storage.persist === 'function') {
+          navigator.storage.persist().catch(function() {});
+        }
+        return;
+      }
 
       window.addEventListener('beforeinstallprompt', function(e) {
         e.preventDefault();
