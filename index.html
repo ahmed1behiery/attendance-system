@@ -2,9 +2,19 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="نظام إدارة الحضور والغياب والساعات الإضافية والخزنة — يعمل كـ تطبيق بدون إنترنت" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="الحضور والغياب" />
   <title>نظام ادارة الحضوروالغياب</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <div class="container">
@@ -12,8 +22,12 @@
       <div>
         <h1>نظام حساب الحضور والساعات الإضافية الذكي — تجميع تلقائي (كل 10 س = يوم)</h1>
         <p>تجميع كل 10 ساعات تلقائياً في خانة الأيام ووضع الباقي في خانة الساعات — مع خصم الخروج وسط اليوم من الساعات أولاً ثم من الأيام</p>
+        <div class="pwa-status-row no-print">
+          <span id="offlineStatusBadge" class="pwa-status-badge">البيانات تُحفظ تلقائياً على جهازك</span>
+        </div>
       </div>
       <div class="hero-actions no-print">
+        <button id="btnInstallApp" class="btn-glossy btn-install-app" onclick="handleInstallAppClick()">📲 تثبيت التطبيق</button>
         <button class="btn-glossy btn-emerald" onclick="exportCurrentWeekCSV()">📥 Excel (الأسبوع الحالي)</button>
         <button class="btn-glossy btn-blue" onclick="exportFullMonthExcel()">📊 Excel (الشهر كامل 4 أسابيع)</button>
         <button class="btn-glossy btn-dark" onclick="downloadBackupFile()">💾 حفظ ملف أرشيف</button>
@@ -195,7 +209,101 @@
     </div>
   </div>
 
-  <div id="toastBox" class="toast">تم الحفظ بنجاح ✨</div>
+  <!-- نافذة خيارات حذف الاسم -->
+  <div id="deleteModalOverlay" class="deduct-modal-overlay no-print" onclick="if(event.target===this) closeDeleteModal()">
+    <div class="deduct-modal">
+      <div class="deduct-modal-header delete-modal-header">
+        <span id="deleteModalTitle">🗑️ حذف اسم</span>
+        <button class="deduct-modal-close" onclick="closeDeleteModal()">✕</button>
+      </div>
+      <div class="deduct-modal-body">
+        <div id="deleteModalSubtitle" class="delete-modal-subtitle"></div>
+        <div id="deleteModalWarning" class="delete-warning-note"></div>
+
+        <div class="delete-options-list">
+          <button type="button" id="btnDelWeekOnly" class="delete-option-card opt-week-only" onclick="executeDeleteEmployee('week-only')">
+            <div class="delete-opt-icon">📅</div>
+            <div class="delete-opt-content">
+              <div class="delete-opt-title-row">
+                <span class="delete-opt-title" id="delWeekOnlyTitle">حذف من هذا الأسبوع فقط</span>
+                <span class="delete-opt-badge">مؤقت — يظهر الأسبوع القادم</span>
+              </div>
+              <div class="delete-opt-desc" id="delWeekOnlyDesc"></div>
+            </div>
+          </button>
+
+          <button type="button" id="btnDelThisAndNext" class="delete-option-card opt-this-and-next" onclick="executeDeleteEmployee('this-and-next')">
+            <div class="delete-opt-icon">⏭️</div>
+            <div class="delete-opt-content">
+              <div class="delete-opt-title-row">
+                <span class="delete-opt-title" id="delThisAndNextTitle">حذف من هذا الأسبوع والأسابيع التالية</span>
+                <span class="delete-opt-badge">نهائي — لا يظهر بعدها</span>
+              </div>
+              <div class="delete-opt-desc" id="delThisAndNextDesc"></div>
+            </div>
+          </button>
+
+          <button type="button" id="btnDelWholeMonth" class="delete-option-card opt-whole-month" onclick="executeDeleteEmployee('whole-month')">
+            <div class="delete-opt-icon">🗑️</div>
+            <div class="delete-opt-content">
+              <div class="delete-opt-title-row">
+                <span class="delete-opt-title">حذف من الشهر كله (كل الأسابيع)</span>
+                <span class="delete-opt-badge">شامل السابق</span>
+              </div>
+              <div class="delete-opt-desc" id="delWholeMonthDesc">يُحذف نهائياً من الأسبوع الأول حتى الأسبوع الرابع ولا يظهر في الشهور الجديدة (مناسب لو الاسم أُضيف بالخطأ).</div>
+            </div>
+          </button>
+        </div>
+
+        <div id="deleteFutureMonthsBox" class="delete-future-box">
+          <label class="delete-future-label">
+            <input type="checkbox" id="chkDeleteFutureMonths" />
+            <div>
+              <div id="deleteFutureMonthsText">حذف الاسم أيضاً من الشهور التالية المنشأة مسبقاً</div>
+              <div id="deleteFutureMonthsHint" class="delete-future-hint"></div>
+            </div>
+          </label>
+        </div>
+      </div>
+      <div class="deduct-modal-footer">
+        <span style="font-size:0.75rem; font-weight:700; color:var(--muted);">يمكنك التراجع فور الحذف من الرسالة بالأسفل</span>
+        <button class="btn-glossy btn-dark" style="padding:7px 16px; font-size:0.8rem;" onclick="closeDeleteModal()">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة شرح تثبيت التطبيق بدون نت -->
+  <div id="installModalOverlay" class="deduct-modal-overlay no-print" onclick="if(event.target===this) closeInstallModal()">
+    <div class="deduct-modal">
+      <div class="deduct-modal-header install-modal-header">
+        <span>📲 تثبيت التطبيق على جهازك (يعمل بدون نت)</span>
+        <button class="deduct-modal-close" onclick="closeInstallModal()">✕</button>
+      </div>
+      <div class="deduct-modal-body">
+        <div class="install-step-card">
+          <h3>🤖 على أندرويد (Chrome / Edge)</h3>
+          <p>اضغط على زر القائمة <strong>(⋮)</strong> أعلى المتصفح، ثم اختر <strong>«تثبيت التطبيق»</strong> أو <strong>«إضافة إلى الشاشة الرئيسية»</strong>. سيظهر التطبيق كأيقونة مستقلة ويعمل بدون إنترنت تماماً.</p>
+        </div>
+        <div class="install-step-card">
+          <h3>🍎 على آيفون / آيباد (Safari)</h3>
+          <p>افتح الموقع في متصفح <strong>Safari</strong>، اضغط زر المشاركة <strong>(⬆️)</strong> أسفل الشاشة، ثم اختر <strong>«إضافة إلى الصفحة الرئيسية»</strong>.</p>
+        </div>
+        <div class="install-step-card" style="margin-bottom:0;">
+          <h3>💻 على الكمبيوتر (Chrome / Edge)</h3>
+          <p>اضغط على أيقونة التثبيت الموجودة داخل شريط العنوان بالأعلى، أو من القائمة اختر <strong>«تثبيت التطبيق»</strong> ليفتح في نافذة مستقلة بدون نت.</p>
+        </div>
+      </div>
+      <div class="deduct-modal-footer">
+        <span style="font-size:0.74rem; font-weight:700; color:var(--emerald-dark);">جميع بياناتك محفوظة محلياً على جهازك</span>
+        <button class="btn-glossy btn-blue" style="padding:7px 16px; font-size:0.8rem;" onclick="closeInstallModal()">حسناً</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastBox" class="toast" role="status" aria-live="polite">
+    <span id="toastText">تم الحفظ بنجاح ✨</span>
+    <button type="button" id="toastUndoBtn" class="toast-undo-btn" style="display:none;" onclick="undoLastDelete()">↩️ تراجع</button>
+  </div>
 
   <script>
     var DAYS = [
@@ -229,6 +337,11 @@
 
     var showSecretMoneyGlobal = false;
     var activeDeductEmpIdx = null;
+    var activeDeleteTarget = null;
+    var lastDeleteUndo = null;
+    var toastTimer = null;
+    var deferredInstallPrompt = null;
+    var WEEK_ORDER = ['w1', 'w2', 'w3', 'w4'];
 
     function formatMonthLabel(monthKey) {
       var parts = monthKey.split('-');
@@ -282,6 +395,7 @@
         key: monthKey,
         label: formatMonthLabel(monthKey),
         monthPaidMap: {},
+        excludedFromNextMonths: {},
         settlementDeduct: { w1: {}, w2: {}, w3: {}, w4: {} },
         weeks: {
           w1: createWeekObject(namesList, startTime, endTime),
@@ -290,6 +404,22 @@
           w4: createWeekObject(namesList, startTime, endTime)
         }
       };
+    }
+
+    function ensureExcludedStructure(mObj) {
+      if (!mObj) return;
+      if (!mObj.excludedFromNextMonths || typeof mObj.excludedFromNextMonths !== 'object') {
+        mObj.excludedFromNextMonths = {};
+      }
+    }
+
+    function getNextMonthRoster(sourceMonthObj) {
+      if (!sourceMonthObj) return DEFAULT_NAMES.slice();
+      ensureExcludedStructure(sourceMonthObj);
+      var allNames = getUniqueMonthEmployeeNames(sourceMonthObj);
+      return allNames.filter(function(name) {
+        return !sourceMonthObj.excludedFromNextMonths[name];
+      });
     }
 
     function ensureAllDaysExist() {
@@ -390,12 +520,26 @@
       months: {}
     };
 
-    function showToast(msg) {
+    function showToast(msg, options) {
       var t = document.getElementById('toastBox');
-      if (!t) return;
-      t.textContent = msg;
+      var textEl = document.getElementById('toastText');
+      var undoBtn = document.getElementById('toastUndoBtn');
+      if (!t || !textEl) return;
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      var showUndo = Boolean(options && options.undo && lastDeleteUndo);
+      textEl.textContent = msg;
+      if (undoBtn) {
+        undoBtn.style.display = showUndo ? 'inline-flex' : 'none';
+      }
       t.classList.add('show');
-      setTimeout(function() { t.classList.remove('show'); }, 2300);
+      toastTimer = setTimeout(function() {
+        t.classList.remove('show');
+        if (undoBtn) undoBtn.style.display = 'none';
+        toastTimer = null;
+      }, showUndo ? 6500 : 2500);
     }
 
     function getCurrentWeekObj() {
@@ -881,6 +1025,7 @@
             var mKeys = Object.keys(state.months);
             for (var i = 0; i < mKeys.length; i++) {
               ensureSettlementStructure(state.months[mKeys[i]]);
+              ensureExcludedStructure(state.months[mKeys[i]]);
             }
             ensureAllDaysExist();
             syncConfigInputs();
@@ -935,9 +1080,9 @@
         return;
       }
       if (!state.months[monthKey]) {
-        var currentWeekObj = getCurrentWeekObj();
-        var names = currentWeekObj
-          ? currentWeekObj.employees.map(function(e) { return e.name; })
+        var currentMonthObj = state.months[state.currentMonth];
+        var names = currentMonthObj
+          ? getNextMonthRoster(currentMonthObj)
           : DEFAULT_NAMES.slice();
         state.months[monthKey] = createMonthObject(monthKey, names, state.config.start, state.config.end);
         showToast('تم فتح شهر جديد بأسماء الموظفين مع ترحيل الأرصدة: ' + state.months[monthKey].label);
@@ -1035,27 +1180,48 @@
       if (!raw) { input.focus(); return; }
       var parts = raw.split(/[,،]+/);
       var added = [];
+      var alreadyExists = [];
       var monthObj = state.months[state.currentMonth];
-      var wKeys = ['w1', 'w2', 'w3', 'w4'];
+      ensureExcludedStructure(monthObj);
+      var wKeys = WEEK_ORDER;
 
       for (var i = 0; i < parts.length; i++) {
         var name = parts[i].trim();
-        if (name) {
-          for (var w = 0; w < wKeys.length; w++) {
+        if (!name) continue;
+        var addedToAnyWeek = false;
+        var wasExcluded = Boolean(monthObj.excludedFromNextMonths[name]);
+        if (wasExcluded) {
+          delete monthObj.excludedFromNextMonths[name];
+        }
+        for (var w = 0; w < wKeys.length; w++) {
+          if (!findEmployeeInWeek(monthObj.weeks[wKeys[w]], name)) {
             monthObj.weeks[wKeys[w]].employees.push({
               name: name,
               paid: false,
               weeklyAmount: 0,
               days: createUniformDays(state.config.start, state.config.end, false)
             });
+            addedToAnyWeek = true;
           }
+        }
+        if (addedToAnyWeek || wasExcluded) {
           added.push(name);
+        } else {
+          alreadyExists.push(name);
         }
       }
       input.value = '';
-      saveState();
-      renderAll();
-      showToast('تمت إضافة ' + added.join('، ') + ' لجميع أسابيع الشهر');
+      if (added.length > 0) {
+        saveState();
+        renderAll();
+        var msg = 'تمت إضافة ' + added.join('، ') + ' لجميع أسابيع الشهر';
+        if (alreadyExists.length > 0) {
+          msg += ' (موجود بالفعل: ' + alreadyExists.join('، ') + ')';
+        }
+        showToast(msg);
+      } else if (alreadyExists.length > 0) {
+        showToast('الاسم موجود بالفعل في كل أسابيع الشهر: ' + alreadyExists.join('، '));
+      }
     }
 
     function addBlankEmployeeRow() {
@@ -1157,14 +1323,265 @@
       renderAll();
     }
 
-    function deleteEmployee(empIdx) {
+    function hasEmployeeDataInWeek(emp) {
+      if (!emp) return false;
+      if (emp.paid) return true;
+      if ((Number(emp.weeklyAmount) || 0) > 0) return true;
+      if (emp.days) {
+        for (var i = 0; i < DAYS.length; i++) {
+          var d = emp.days[DAYS[i].key];
+          if (!d) continue;
+          if (d.present || (Number(d.deductHours) || 0) > 0 || (d.breakOut && d.breakIn) || d.note) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function getFutureMonthsContainingEmployee(empName) {
+      var keys = Object.keys(state.months).sort();
+      var matches = [];
+      for (var i = 0; i < keys.length; i++) {
+        var mKey = keys[i];
+        if (mKey <= state.currentMonth) continue;
+        var mObj = state.months[mKey];
+        if (!mObj || !mObj.weeks) continue;
+        var found = false;
+        var hasData = false;
+        for (var w = 0; w < WEEK_ORDER.length; w++) {
+          var emp = findEmployeeInWeek(mObj.weeks[WEEK_ORDER[w]], empName);
+          if (emp) {
+            found = true;
+            if (hasEmployeeDataInWeek(emp)) hasData = true;
+          }
+        }
+        if (found) {
+          matches.push({ key: mKey, label: mObj.label || mKey, hasData: hasData });
+        }
+      }
+      return matches;
+    }
+
+    function removeEmployeeFromWeekByName(weekObj, empName) {
+      if (!weekObj || !weekObj.employees) return;
+      weekObj.employees = weekObj.employees.filter(function(e) {
+        return e.name !== empName;
+      });
+    }
+
+    function openDeleteModal(empIdx) {
       var weekObj = getCurrentWeekObj();
       if (!weekObj || !weekObj.employees[empIdx]) return;
-      var removed = weekObj.employees[empIdx].name;
-      weekObj.employees.splice(empIdx, 1);
+      var empName = weekObj.employees[empIdx].name;
+      openDeleteModalByName(empName, state.currentWeek, empIdx);
+    }
+
+    function openDeleteModalFromSummary(nameIdx) {
+      var monthObj = state.months[state.currentMonth];
+      if (!monthObj) return;
+      var names = getUniqueMonthEmployeeNames(monthObj);
+      var empName = names[nameIdx];
+      if (!empName) return;
+      openDeleteModalByName(empName, 'summary', null);
+    }
+
+    function openDeleteModalByName(empName, sourceWeek, empIdx) {
+      var monthObj = state.months[state.currentMonth];
+      if (!monthObj) return;
+
+      activeDeleteTarget = {
+        name: empName,
+        sourceWeek: sourceWeek,
+        empIdx: empIdx,
+        monthKey: state.currentMonth
+      };
+
+      var titleEl = document.getElementById('deleteModalTitle');
+      var subEl = document.getElementById('deleteModalSubtitle');
+      var warnEl = document.getElementById('deleteModalWarning');
+      var btnWeekOnly = document.getElementById('btnDelWeekOnly');
+      var btnThisNext = document.getElementById('btnDelThisAndNext');
+      var btnWholeMonth = document.getElementById('btnDelWholeMonth');
+      var weekOnlyDesc = document.getElementById('delWeekOnlyDesc');
+      var thisNextTitle = document.getElementById('delThisAndNextTitle');
+      var thisNextDesc = document.getElementById('delThisAndNextDesc');
+      var futureBox = document.getElementById('deleteFutureMonthsBox');
+      var futureChk = document.getElementById('chkDeleteFutureMonths');
+      var futureTxt = document.getElementById('deleteFutureMonthsText');
+      var futureHint = document.getElementById('deleteFutureMonthsHint');
+
+      titleEl.textContent = '🗑️ حذف الاسم: ' + empName;
+
+      var isSummary = (sourceWeek === 'summary');
+      var wPos = WEEK_ORDER.indexOf(sourceWeek);
+
+      if (isSummary) {
+        subEl.textContent = 'أنت الآن في: تجميعي الشهر الكامل — ' + monthObj.label;
+        btnWeekOnly.style.display = 'none';
+        btnThisNext.style.display = 'none';
+        btnWholeMonth.style.display = 'flex';
+      } else {
+        subEl.textContent = 'أنت الآن في: ' + WEEK_LABELS[sourceWeek] + ' — ' + monthObj.label;
+        btnWeekOnly.style.display = 'flex';
+        btnThisNext.style.display = 'flex';
+        // On w1, "this and next" already removes all 4 weeks, so avoid duplicate button
+        btnWholeMonth.style.display = (wPos > 0) ? 'flex' : 'none';
+
+        weekOnlyDesc.textContent = 'سيُحذف "' + empName + '" من ' + WEEK_LABELS[sourceWeek] + ' فقط، وسيبقى موجوداً بشكل طبيعي في الأسابيع القادمة وعند فتح شهور جديدة.';
+
+        if (wPos === 0) {
+          thisNextTitle.textContent = 'حذف من هذا الأسبوع والأسابيع التالية (كل الشهر)';
+          thisNextDesc.textContent = 'سيُحذف من الأسبوع الأول حتى الرابع، ولن يظهر عند فتح شهور جديدة بعد الآن.';
+        } else if (wPos === WEEK_ORDER.length - 1) {
+          thisNextTitle.textContent = 'حذف من هذا الأسبوع وعدم ترحيله للشهور الجديدة';
+          thisNextDesc.textContent = 'سيُحذف من الأسبوع الرابع ولن يظهر في الشهور الجديدة — مع الاحتفاظ بسجله في الأسابيع السابقة.';
+        } else {
+          var nextLabels = WEEK_ORDER.slice(wPos + 1).map(function(wk) { return WEEK_LABELS[wk]; }).join(' و');
+          var prevLabels = WEEK_ORDER.slice(0, wPos).map(function(wk) { return WEEK_LABELS[wk]; }).join(' و');
+          thisNextTitle.textContent = 'حذف من هذا الأسبوع والأسابيع التالية';
+          thisNextDesc.textContent = 'سيُحذف من ' + WEEK_LABELS[sourceWeek] + ' و' + nextLabels + ' ولن يظهر في الشهور الجديدة — مع الاحتفاظ بسجله في ' + prevLabels + '.';
+        }
+      }
+
+      // Check if employee has recorded data in current month weeks
+      var weeksWithData = [];
+      for (var w = 0; w < WEEK_ORDER.length; w++) {
+        var wk = WEEK_ORDER[w];
+        var empInWk = findEmployeeInWeek(monthObj.weeks[wk], empName);
+        if (empInWk && hasEmployeeDataInWeek(empInWk)) {
+          weeksWithData.push(WEEK_LABELS[wk]);
+        }
+      }
+      if (weeksWithData.length > 0) {
+        warnEl.textContent = '⚠️ تنبيه: لدى "' + empName + '" حضور أو مبالغ مسجلة في: ' + weeksWithData.join('، ') + '.';
+        warnEl.classList.add('show');
+      } else {
+        warnEl.textContent = '';
+        warnEl.classList.remove('show');
+      }
+
+      // Check for already-created future months containing this employee
+      var futureMonths = getFutureMonthsContainingEmployee(empName);
+      if (futureMonths.length > 0) {
+        var anyFutureData = futureMonths.some(function(fm) { return fm.hasData; });
+        var labels = futureMonths.map(function(fm) { return fm.label; }).join('، ');
+        futureTxt.textContent = 'حذف "' + empName + '" أيضاً من الشهور التالية المنشأة مسبقاً: ' + labels;
+        futureHint.textContent = anyFutureData
+          ? 'توجد بيانات حضور أو مبالغ مسجلة في بعض الشهور التالية، لذلك تم إلغاء التحديد لحمايتها.'
+          : 'لا توجد بيانات مسجلة له في الشهور التالية (يُطبق عند اختيار الحذف النهائي فقط).';
+        futureChk.checked = !anyFutureData;
+        futureBox.classList.add('show');
+      } else {
+        futureChk.checked = false;
+        futureBox.classList.remove('show');
+      }
+
+      document.getElementById('deleteModalOverlay').classList.add('open');
+    }
+
+    function closeDeleteModal() {
+      activeDeleteTarget = null;
+      document.getElementById('deleteModalOverlay').classList.remove('open');
+    }
+
+    function executeDeleteEmployee(mode) {
+      if (!activeDeleteTarget) return;
+      var target = activeDeleteTarget;
+      var monthObj = state.months[target.monthKey];
+      if (!monthObj) {
+        closeDeleteModal();
+        return;
+      }
+
+      var empName = target.name;
+      var sourceWeek = target.sourceWeek;
+      var futureChk = document.getElementById('chkDeleteFutureMonths');
+      var deleteFromFuture = Boolean(futureChk && futureChk.checked && mode !== 'week-only');
+      var futureMonths = deleteFromFuture ? getFutureMonthsContainingEmployee(empName) : [];
+
+      // Save undo snapshot of affected months
+      var snapshot = {
+        empName: empName,
+        mode: mode,
+        affectedMonths: {}
+      };
+      snapshot.affectedMonths[target.monthKey] = JSON.stringify(monthObj);
+      for (var fmIdx = 0; fmIdx < futureMonths.length; fmIdx++) {
+        var fmKey = futureMonths[fmIdx].key;
+        snapshot.affectedMonths[fmKey] = JSON.stringify(state.months[fmKey]);
+      }
+      lastDeleteUndo = snapshot;
+
+      ensureExcludedStructure(monthObj);
+      var msg = '';
+
+      if (mode === 'week-only') {
+        var wkObj = monthObj.weeks[sourceWeek];
+        if (wkObj) {
+          if (target.empIdx !== null && wkObj.employees[target.empIdx] && wkObj.employees[target.empIdx].name === empName) {
+            wkObj.employees.splice(target.empIdx, 1);
+          } else {
+            removeEmployeeFromWeekByName(wkObj, empName);
+          }
+        }
+        msg = 'تم حذف "' + empName + '" من ' + WEEK_LABELS[sourceWeek] + ' فقط (سيبقى في الأسابيع القادمة)';
+      } else if (mode === 'this-and-next') {
+        var startIdx = WEEK_ORDER.indexOf(sourceWeek);
+        if (startIdx < 0) startIdx = 0;
+        for (var w = startIdx; w < WEEK_ORDER.length; w++) {
+          removeEmployeeFromWeekByName(monthObj.weeks[WEEK_ORDER[w]], empName);
+        }
+        monthObj.excludedFromNextMonths[empName] = true;
+        if (startIdx === WEEK_ORDER.length - 1) {
+          msg = 'تم حذف "' + empName + '" من الأسبوع الرابع ومنعه من الترحيل للشهور الجديدة';
+        } else {
+          msg = 'تم حذف "' + empName + '" من ' + WEEK_LABELS[sourceWeek] + ' والأسابيع التالية ولن يظهر بعدها';
+        }
+      } else if (mode === 'whole-month') {
+        for (var wm = 0; wm < WEEK_ORDER.length; wm++) {
+          removeEmployeeFromWeekByName(monthObj.weeks[WEEK_ORDER[wm]], empName);
+        }
+        monthObj.excludedFromNextMonths[empName] = true;
+        msg = 'تم حذف "' + empName + '" من كل أسابيع شهر ' + monthObj.label;
+      }
+
+      if (deleteFromFuture && futureMonths.length > 0) {
+        for (var f = 0; f < futureMonths.length; f++) {
+          var fObj = state.months[futureMonths[f].key];
+          if (!fObj || !fObj.weeks) continue;
+          ensureExcludedStructure(fObj);
+          for (var fw = 0; fw < WEEK_ORDER.length; fw++) {
+            removeEmployeeFromWeekByName(fObj.weeks[WEEK_ORDER[fw]], empName);
+          }
+          fObj.excludedFromNextMonths[empName] = true;
+        }
+        msg += ' + الشهور التالية';
+      }
+
+      closeDeleteModal();
       saveState();
       renderAll();
-      showToast('تم حذف "' + removed + '" من ' + WEEK_LABELS[state.currentWeek] + ' فقط');
+      showToast(msg, { undo: true });
+    }
+
+    function undoLastDelete() {
+      if (!lastDeleteUndo || !lastDeleteUndo.affectedMonths) return;
+      var undoData = lastDeleteUndo;
+      lastDeleteUndo = null;
+      var mKeys = Object.keys(undoData.affectedMonths);
+      for (var i = 0; i < mKeys.length; i++) {
+        var k = mKeys[i];
+        state.months[k] = JSON.parse(undoData.affectedMonths[k]);
+      }
+      saveState();
+      renderMonthSelector();
+      renderAll();
+      showToast('تم التراجع واسترجاع "' + undoData.empName + '" ✅');
+    }
+
+    function deleteEmployee(empIdx) {
+      openDeleteModal(empIdx);
     }
 
     function renderPaidUnpaidBanner(paidList, unpaidList) {
@@ -1300,7 +1717,8 @@
         rowsHtml += '<tr>' +
           '<td class="col-name"><div class="emp-row-box">' +
             '<span class="emp-num">' + (idx + 1) + '</span>' +
-            '<strong style="font-size:0.9rem; padding:4px;">' + empName + '</strong>' +
+            '<strong style="font-size:0.9rem; padding:4px; flex:1;">' + empName + '</strong>' +
+            '<button class="btn-del-mini no-print" onclick="openDeleteModalFromSummary(' + idx + ')" title="حذف الاسم من الشهر">✕</button>' +
           '</div></td>' +
           wCells +
           '<td class="summary-cell">' +
@@ -1476,7 +1894,7 @@
           '<td class="col-name"><div class="emp-row-box">' +
             '<span class="emp-num">' + (empIdx + 1) + '</span>' +
             '<input class="emp-name-input" type="text" value="' + emp.name + '" onchange="updateEmployeeName(' + empIdx + ', this.value)" />' +
-            '<button class="btn-del-mini no-print" onclick="deleteEmployee(' + empIdx + ')" title="حذف الاسم من هذا الأسبوع فقط">✕</button>' +
+            '<button class="btn-del-mini no-print" onclick="openDeleteModal(' + empIdx + ')" title="حذف الاسم (هذا الأسبوع فقط أو نهائياً للأسابيع القادمة)">✕</button>' +
           '</div></td>' +
           cellsHtml +
           '<td class="summary-cell">' +
@@ -1649,6 +2067,7 @@
             var mKeys = Object.keys(state.months);
             for (var i = 0; i < mKeys.length; i++) {
               ensureSettlementStructure(state.months[mKeys[i]]);
+              ensureExcludedStructure(state.months[mKeys[i]]);
             }
             ensureAllDaysExist();
             saveState();
@@ -1668,11 +2087,126 @@
       event.target.value = '';
     }
 
+    function isStandaloneMode() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+             window.navigator.standalone === true;
+    }
+
+    function updateInstallButtonUI() {
+      var btn = document.getElementById('btnInstallApp');
+      if (!btn) return;
+      if (isStandaloneMode()) {
+        btn.style.display = 'none';
+      } else {
+        btn.style.display = 'inline-flex';
+      }
+    }
+
+    function openInstallModal() {
+      document.getElementById('installModalOverlay').classList.add('open');
+    }
+
+    function closeInstallModal() {
+      document.getElementById('installModalOverlay').classList.remove('open');
+    }
+
+    function handleInstallAppClick() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        deferredInstallPrompt.userChoice.then(function(choiceResult) {
+          deferredInstallPrompt = null;
+          if (choiceResult && choiceResult.outcome === 'accepted') {
+            showToast('جاري تثبيت التطبيق على جهازك...');
+          }
+          updateInstallButtonUI();
+        });
+      } else {
+        openInstallModal();
+      }
+    }
+
+    function updateOfflineBadge(swReady) {
+      var badge = document.getElementById('offlineStatusBadge');
+      if (!badge) return;
+      badge.classList.remove('is-ready', 'is-offline');
+      if (!navigator.onLine) {
+        badge.textContent = 'وضع عدم الاتصال — يعمل والبيانات محفوظة على جهازك';
+        badge.classList.add('is-offline');
+      } else if (swReady || (navigator.serviceWorker && navigator.serviceWorker.controller)) {
+        badge.textContent = 'جاهز للعمل بدون إنترنت — البيانات محفوظة محلياً';
+        badge.classList.add('is-ready');
+      } else {
+        badge.textContent = 'البيانات تُحفظ تلقائياً على جهازك';
+      }
+    }
+
+    function initPWA() {
+      updateInstallButtonUI();
+      updateOfflineBadge(false);
+
+      window.addEventListener('beforeinstallprompt', function(e) {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        updateInstallButtonUI();
+      });
+
+      window.addEventListener('appinstalled', function() {
+        deferredInstallPrompt = null;
+        updateInstallButtonUI();
+        showToast('تم تثبيت التطبيق بنجاح على جهازك 🎉');
+      });
+
+      window.addEventListener('online', function() {
+        updateOfflineBadge(Boolean(navigator.serviceWorker && navigator.serviceWorker.controller));
+        showToast('تمت استعادة الاتصال بالإنترنت');
+      });
+
+      window.addEventListener('offline', function() {
+        updateOfflineBadge(false);
+        showToast('أنت الآن بدون إنترنت — التطبيق يعمل طبيعي محلياً');
+      });
+
+      if (navigator.storage && typeof navigator.storage.persist === 'function') {
+        navigator.storage.persist().catch(function() {});
+      }
+
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function(reg) {
+          if (reg.active) {
+            updateOfflineBadge(true);
+          }
+          reg.addEventListener('updatefound', function() {
+            var newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', function() {
+              if (newWorker.state === 'activated') {
+                updateOfflineBadge(true);
+              }
+            });
+          });
+          navigator.serviceWorker.ready.then(function() {
+            updateOfflineBadge(true);
+          }).catch(function() {});
+        }).catch(function() {
+          updateOfflineBadge(false);
+        });
+      }
+    }
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        closeDeductModal();
+        closeDeleteModal();
+        closeInstallModal();
+      }
+    });
+
     function initApp() {
       loadState();
       renderMonthSelector();
       updateWeekTabsUI();
       renderAll();
+      initPWA();
     }
 
     if (document.readyState === 'loading') {
