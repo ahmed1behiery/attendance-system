@@ -1,0 +1,9 @@
+{
+  "appId": "com.ahmedbehiery.attendance",
+  "appName": "الحضور والغياب",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#eef2ff"
+  }
+}
