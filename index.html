@@ -229,6 +229,38 @@
 
     var showSecretMoneyGlobal = false;
     var activeDeductEmpIdx = null;
+    var idCounter = 0;
+
+    function generateEmpId() {
+      idCounter += 1;
+      return 'emp_' + Date.now().toString(36) + '_' + idCounter + '_' + Math.random().toString(36).slice(2, 6);
+    }
+
+    function cleanDisplayName(name) {
+      return String(name || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function normalizeName(name) {
+      return cleanDisplayName(name)
+        .toLowerCase()
+        .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي');
+    }
+
+    function escapeHtml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function csvCell(val) {
+      return '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"';
+    }
 
     function formatMonthLabel(monthKey) {
       var parts = monthKey.split('-');
@@ -259,13 +291,30 @@
       return days;
     }
 
-    function createWeekObject(namesList, startTime, endTime) {
+    function normalizeEmployeeEntriesList(namesOrEntries) {
+      var entries = [];
+      for (var i = 0; i < namesOrEntries.length; i++) {
+        var item = namesOrEntries[i];
+        if (typeof item === 'string') {
+          entries.push({ id: generateEmpId(), name: cleanDisplayName(item) });
+        } else if (item && typeof item === 'object') {
+          entries.push({
+            id: item.id ? String(item.id) : generateEmpId(),
+            name: cleanDisplayName(item.name)
+          });
+        }
+      }
+      return entries;
+    }
+
+    function createWeekObject(entriesList, startTime, endTime) {
       var s = startTime || '08:00';
       var e = endTime || '18:00';
       var emps = [];
-      for (var i = 0; i < namesList.length; i++) {
+      for (var i = 0; i < entriesList.length; i++) {
         emps.push({
-          name: namesList[i],
+          id: entriesList[i].id,
+          name: entriesList[i].name,
           paid: false,
           weeklyAmount: 0,
           days: createUniformDays(s, e, false)
@@ -277,17 +326,18 @@
       };
     }
 
-    function createMonthObject(monthKey, namesList, startTime, endTime) {
+    function createMonthObject(monthKey, namesOrEntries, startTime, endTime) {
+      var entries = normalizeEmployeeEntriesList(namesOrEntries);
       return {
         key: monthKey,
         label: formatMonthLabel(monthKey),
         monthPaidMap: {},
         settlementDeduct: { w1: {}, w2: {}, w3: {}, w4: {} },
         weeks: {
-          w1: createWeekObject(namesList, startTime, endTime),
-          w2: createWeekObject(namesList, startTime, endTime),
-          w3: createWeekObject(namesList, startTime, endTime),
-          w4: createWeekObject(namesList, startTime, endTime)
+          w1: createWeekObject(entries, startTime, endTime),
+          w2: createWeekObject(entries, startTime, endTime),
+          w3: createWeekObject(entries, startTime, endTime),
+          w4: createWeekObject(entries, startTime, endTime)
         }
       };
     }
@@ -304,11 +354,13 @@
           var wk = mObj.weeks[wKeys[w]];
           if (!wk) continue;
           if (!wk.dayDefaults) wk.dayDefaults = {};
+          if (!wk.employees) wk.employees = [];
           for (var d = 0; d < DAYS.length; d++) {
             var dk = DAYS[d].key;
             if (!wk.dayDefaults[dk]) wk.dayDefaults[dk] = e;
             for (var empIdx = 0; empIdx < wk.employees.length; empIdx++) {
               var emp = wk.employees[empIdx];
+              if (!emp.days) emp.days = {};
               if (!emp.days[dk]) {
                 emp.days[dk] = { present: false, inTime: s, outTime: e, breakOut: '', breakIn: '', deductHours: 0, note: '' };
               } else if (typeof emp.days[dk].deductHours === 'undefined') {
@@ -348,39 +400,137 @@
       }
     }
 
-    function getMonthSettlementDeductTotal(mObj, empName) {
-      if (!mObj) return 0;
-      ensureSettlementStructure(mObj);
-      return (Number(mObj.settlementDeduct.w1[empName]) || 0) +
-             (Number(mObj.settlementDeduct.w2[empName]) || 0) +
-             (Number(mObj.settlementDeduct.w3[empName]) || 0) +
-             (Number(mObj.settlementDeduct.w4[empName]) || 0);
+    function migrateStateIds() {
+      var mKeys = Object.keys(state.months).sort();
+      var wKeys = ['w1', 'w2', 'w3', 'w4'];
+      var globalNameOccToId = {};
+      var migratedAny = false;
+
+      for (var m = 0; m < mKeys.length; m++) {
+        var mObj = state.months[mKeys[m]];
+        if (!mObj || !mObj.weeks) continue;
+        ensureSettlementStructure(mObj);
+        if (!mObj.monthPaidMap || typeof mObj.monthPaidMap !== 'object') mObj.monthPaidMap = {};
+
+        var monthNameToFirstId = {};
+        var knownIds = {};
+
+        for (var w = 0; w < wKeys.length; w++) {
+          var wk = mObj.weeks[wKeys[w]];
+          if (!wk || !wk.employees) continue;
+          var weekNameCount = {};
+          for (var i = 0; i < wk.employees.length; i++) {
+            var emp = wk.employees[i];
+            var cleaned = cleanDisplayName(emp.name);
+            if (emp.name !== cleaned) {
+              emp.name = cleaned;
+              migratedAny = true;
+            }
+            var occKey = emp.name;
+            var occIdx = weekNameCount[occKey] || 0;
+            weekNameCount[occKey] = occIdx + 1;
+            var slotKey = occKey + '||' + occIdx;
+
+            if (!emp.id) {
+              if (!globalNameOccToId[slotKey]) {
+                globalNameOccToId[slotKey] = generateEmpId();
+              }
+              emp.id = globalNameOccToId[slotKey];
+              migratedAny = true;
+            } else {
+              globalNameOccToId[slotKey] = emp.id;
+            }
+
+            knownIds[emp.id] = true;
+            if (!monthNameToFirstId[emp.name]) {
+              monthNameToFirstId[emp.name] = emp.id;
+            }
+          }
+        }
+
+        // ترحيل مفاتيح حالة قبض الشهر من الاسم إلى الـ id
+        var paidKeys = Object.keys(mObj.monthPaidMap);
+        for (var p = 0; p < paidKeys.length; p++) {
+          var pk = paidKeys[p];
+          if (!knownIds[pk] && monthNameToFirstId[pk]) {
+            var targetId = monthNameToFirstId[pk];
+            if (typeof mObj.monthPaidMap[targetId] !== 'boolean') {
+              mObj.monthPaidMap[targetId] = Boolean(mObj.monthPaidMap[pk]);
+            }
+            delete mObj.monthPaidMap[pk];
+            migratedAny = true;
+          }
+        }
+
+        // ترحيل مفاتيح خصومات التسوية من الاسم إلى الـ id
+        for (var sw = 0; sw < wKeys.length; sw++) {
+          var wkKey = wKeys[sw];
+          var dedMap = mObj.settlementDeduct[wkKey];
+          var dKeys = Object.keys(dedMap);
+          for (var d = 0; d < dKeys.length; d++) {
+            var dk = dKeys[d];
+            if (!knownIds[dk] && monthNameToFirstId[dk]) {
+              var dedTargetId = monthNameToFirstId[dk];
+              dedMap[dedTargetId] = (Number(dedMap[dedTargetId]) || 0) + (Number(dedMap[dk]) || 0);
+              delete dedMap[dk];
+              migratedAny = true;
+            }
+          }
+        }
+      }
+
+      return migratedAny;
     }
 
-    function findEmployeeInWeek(weekObj, empName) {
+    function getMonthSettlementDeductTotal(mObj, empId) {
+      if (!mObj) return 0;
+      ensureSettlementStructure(mObj);
+      return (Number(mObj.settlementDeduct.w1[empId]) || 0) +
+             (Number(mObj.settlementDeduct.w2[empId]) || 0) +
+             (Number(mObj.settlementDeduct.w3[empId]) || 0) +
+             (Number(mObj.settlementDeduct.w4[empId]) || 0);
+    }
+
+    function findEmployeeInWeek(weekObj, empId) {
       if (!weekObj || !weekObj.employees) return null;
       for (var i = 0; i < weekObj.employees.length; i++) {
-        if (weekObj.employees[i].name === empName) return weekObj.employees[i];
+        if (weekObj.employees[i].id === empId) return weekObj.employees[i];
       }
       return null;
     }
 
-    function getUniqueMonthEmployeeNames(monthObj) {
-      var names = [];
+    function getUniqueMonthEmployees(monthObj) {
+      var list = [];
       var seen = {};
       var wKeys = ['w1', 'w2', 'w3', 'w4'];
       for (var w = 0; w < wKeys.length; w++) {
         var wk = monthObj.weeks[wKeys[w]];
         if (!wk || !wk.employees) continue;
         for (var i = 0; i < wk.employees.length; i++) {
-          var n = wk.employees[i].name;
-          if (!seen[n]) {
-            seen[n] = true;
-            names.push(n);
+          var emp = wk.employees[i];
+          if (!seen[emp.id]) {
+            seen[emp.id] = true;
+            list.push({ id: emp.id, name: emp.name });
           }
         }
       }
-      return names;
+      return list;
+    }
+
+    function hasDuplicateNormalizedNameInMonth(monthObj, name, excludeEmpId) {
+      var norm = normalizeName(name);
+      if (!norm) return false;
+      var wKeys = ['w1', 'w2', 'w3', 'w4'];
+      for (var w = 0; w < wKeys.length; w++) {
+        var wk = monthObj.weeks[wKeys[w]];
+        if (!wk || !wk.employees) continue;
+        for (var i = 0; i < wk.employees.length; i++) {
+          var emp = wk.employees[i];
+          if (excludeEmpId && emp.id === excludeEmpId) continue;
+          if (normalizeName(emp.name) === norm) return true;
+        }
+      }
+      return false;
     }
 
     var state = {
@@ -395,7 +545,7 @@
       if (!t) return;
       t.textContent = msg;
       t.classList.add('show');
-      setTimeout(function() { t.classList.remove('show'); }, 2300);
+      setTimeout(function() { t.classList.remove('show'); }, 2600);
     }
 
     function getCurrentWeekObj() {
@@ -600,7 +750,7 @@
       return summary;
     }
 
-    function calculateEmployeeMonthSummary(empName, monthObj, config) {
+    function calculateEmployeeMonthSummary(empId, monthObj, config) {
       var wKeys = ['w1', 'w2', 'w3', 'w4'];
       var totalRawDays = 0;
       var totalRawPartialMins = 0;
@@ -614,7 +764,7 @@
 
       for (var i = 0; i < wKeys.length; i++) {
         var wk = wKeys[i];
-        var emp = findEmployeeInWeek(monthObj.weeks[wk], empName);
+        var emp = findEmployeeInWeek(monthObj.weeks[wk], empId);
         if (emp) {
           var res = calculateEmployeeWeek(emp, config);
           res.paid = Boolean(emp.paid);
@@ -731,7 +881,7 @@
       showToast('تم مسح خصومات ' + emp.name + ' لهذا الأسبوع');
     }
 
-    function getBalanceUpToWeek(empName, targetMonthKey, targetWeekKey, includeTargetWeek) {
+    function getBalanceUpToWeek(empId, targetMonthKey, targetWeekKey, includeTargetWeek) {
       var keys = Object.keys(state.months).sort();
       var total = 0;
       var wKeys = ['w1', 'w2', 'w3', 'w4'];
@@ -751,11 +901,11 @@
 
           var emps = mObj.weeks[wk].employees || [];
           for (var e = 0; e < emps.length; e++) {
-            if (emps[e].name === empName) {
+            if (emps[e].id === empId) {
               total += (Number(emps[e].weeklyAmount) || 0);
             }
           }
-          total -= (Number(mObj.settlementDeduct[wk][empName]) || 0);
+          total -= (Number(mObj.settlementDeduct[wk][empId]) || 0);
 
           if (mKey === targetMonthKey && includeTargetWeek && wk === targetWeekKey) {
             return Math.max(0, total);
@@ -765,17 +915,17 @@
       return Math.max(0, total);
     }
 
-    function getCumulativeMoneyForEmployee(empName, upToMonthKey) {
-      return getBalanceUpToWeek(empName, upToMonthKey, 'w4', true);
+    function getCumulativeMoneyForEmployee(empId, upToMonthKey) {
+      return getBalanceUpToWeek(empId, upToMonthKey, 'w4', true);
     }
 
-    function isEmployeePaidInMonth(monthObj, empName) {
-      if (monthObj.monthPaidMap && typeof monthObj.monthPaidMap[empName] === 'boolean') {
-        return monthObj.monthPaidMap[empName];
+    function isEmployeePaidInMonth(monthObj, empId) {
+      if (monthObj.monthPaidMap && typeof monthObj.monthPaidMap[empId] === 'boolean') {
+        return monthObj.monthPaidMap[empId];
       }
       var wKeys = ['w1', 'w2', 'w3', 'w4'];
       for (var w = 0; w < wKeys.length; w++) {
-        var emp = findEmployeeInWeek(monthObj.weeks[wKeys[w]], empName);
+        var emp = findEmployeeInWeek(monthObj.weeks[wKeys[w]], empId);
         if (emp && emp.paid) return true;
       }
       return false;
@@ -790,17 +940,16 @@
       showToast(isChecked ? 'تم التعليم: تم القبض ✅' : 'تم إلغاء علامة القبض');
     }
 
-    function toggleEmployeeMonthPaid(nameIdx, isChecked) {
+    function toggleEmployeeMonthPaid(empId, isChecked) {
       var monthObj = state.months[state.currentMonth];
       if (!monthObj) return;
       if (!monthObj.monthPaidMap) monthObj.monthPaidMap = {};
-      var names = getUniqueMonthEmployeeNames(monthObj);
-      var empName = names[nameIdx];
-      if (!empName) return;
-      monthObj.monthPaidMap[empName] = Boolean(isChecked);
+      var empObj = getUniqueMonthEmployees(monthObj).filter(function(item) { return item.id === empId; })[0];
+      if (!empObj) return;
+      monthObj.monthPaidMap[empId] = Boolean(isChecked);
       saveState();
       renderAll();
-      showToast(isChecked ? 'تم تحديد قبض الشهر لـ ' + empName + ' ✅' : 'تم تحديث حالة قبض الشهر');
+      showToast(isChecked ? 'تم تحديد قبض الشهر لـ ' + empObj.name + ' ✅' : 'تم تحديث حالة قبض الشهر');
     }
 
     function updateEmployeeWeekMoney(empIdx, weekKey, val) {
@@ -815,16 +964,16 @@
       showToast('تم حفظ المبلغ');
     }
 
-    function updateSecretWeekMoney(nameIdx, weekKey, val) {
+    function updateSecretWeekMoney(empId, weekKey, val) {
       var monthObj = state.months[state.currentMonth];
       if (!monthObj) return;
-      var names = getUniqueMonthEmployeeNames(monthObj);
-      var empName = names[nameIdx];
-      if (!empName) return;
-      var emp = findEmployeeInWeek(monthObj.weeks[weekKey], empName);
+      var empEntry = getUniqueMonthEmployees(monthObj).filter(function(item) { return item.id === empId; })[0];
+      if (!empEntry) return;
+      var emp = findEmployeeInWeek(monthObj.weeks[weekKey], empId);
       if (!emp) {
         monthObj.weeks[weekKey].employees.push({
-          name: empName,
+          id: empEntry.id,
+          name: empEntry.name,
           paid: false,
           weeklyAmount: parseFloat(val) || 0,
           days: createUniformDays(state.config.start, state.config.end, false)
@@ -837,11 +986,11 @@
       showToast('تم حفظ المبلغ');
     }
 
-    function updateSettlementDeduct(weekKey, empName, val) {
+    function updateSettlementDeduct(weekKey, empId, val) {
       var monthObj = state.months[state.currentMonth];
       if (!monthObj) return;
       ensureSettlementStructure(monthObj);
-      monthObj.settlementDeduct[weekKey][empName] = parseFloat(val) || 0;
+      monthObj.settlementDeduct[weekKey][empId] = parseFloat(val) || 0;
       saveState();
       renderAll();
       showToast('تم حفظ الخصم / التسوية بنجاح');
@@ -877,12 +1026,11 @@
           var parsed = JSON.parse(saved);
           if (parsed && parsed.months && Object.keys(parsed.months).length > 0) {
             state = parsed;
+            if (!state.config) state.config = { start: '08:00', end: '18:00', graceMinutes: 0, hoursThreshold: 8 };
             if (!state.config.hoursThreshold) state.config.hoursThreshold = 8;
-            var mKeys = Object.keys(state.months);
-            for (var i = 0; i < mKeys.length; i++) {
-              ensureSettlementStructure(state.months[mKeys[i]]);
-            }
+            var didMigrate = migrateStateIds();
             ensureAllDaysExist();
+            if (didMigrate) saveState();
             syncConfigInputs();
             return;
           }
@@ -912,7 +1060,7 @@
         var k = keys[i];
         var mObj = state.months[k];
         var sel = (k === state.currentMonth) ? 'selected' : '';
-        html += '<option value="' + k + '" ' + sel + '>' + mObj.label + ' (' + k + ')</option>';
+        html += '<option value="' + escapeHtml(k) + '" ' + sel + '>' + escapeHtml(mObj.label) + ' (' + escapeHtml(k) + ')</option>';
       }
       select.innerHTML = html;
       document.getElementById('newMonthPicker').value = state.currentMonth;
@@ -935,12 +1083,12 @@
         return;
       }
       if (!state.months[monthKey]) {
-        var currentWeekObj = getCurrentWeekObj();
-        var names = currentWeekObj
-          ? currentWeekObj.employees.map(function(e) { return e.name; })
+        var currentMonthObj = state.months[state.currentMonth];
+        var entries = currentMonthObj
+          ? getUniqueMonthEmployees(currentMonthObj)
           : DEFAULT_NAMES.slice();
-        state.months[monthKey] = createMonthObject(monthKey, names, state.config.start, state.config.end);
-        showToast('تم فتح شهر جديد بأسماء الموظفين مع ترحيل الأرصدة: ' + state.months[monthKey].label);
+        state.months[monthKey] = createMonthObject(monthKey, entries, state.config.start, state.config.end);
+        showToast('تم فتح شهر جديد بكل أسماء الموظفين مع ترحيل الأرصدة: ' + state.months[monthKey].label);
       } else {
         showToast('تم فتح شهر: ' + state.months[monthKey].label);
       }
@@ -1035,36 +1183,57 @@
       if (!raw) { input.focus(); return; }
       var parts = raw.split(/[,،]+/);
       var added = [];
+      var skipped = [];
       var monthObj = state.months[state.currentMonth];
       var wKeys = ['w1', 'w2', 'w3', 'w4'];
 
       for (var i = 0; i < parts.length; i++) {
-        var name = parts[i].trim();
-        if (name) {
-          for (var w = 0; w < wKeys.length; w++) {
-            monthObj.weeks[wKeys[w]].employees.push({
-              name: name,
-              paid: false,
-              weeklyAmount: 0,
-              days: createUniformDays(state.config.start, state.config.end, false)
-            });
-          }
-          added.push(name);
+        var name = cleanDisplayName(parts[i]);
+        if (!name) continue;
+        if (hasDuplicateNormalizedNameInMonth(monthObj, name, null)) {
+          skipped.push(name);
+          continue;
         }
+        var newId = generateEmpId();
+        for (var w = 0; w < wKeys.length; w++) {
+          monthObj.weeks[wKeys[w]].employees.push({
+            id: newId,
+            name: name,
+            paid: false,
+            weeklyAmount: 0,
+            days: createUniformDays(state.config.start, state.config.end, false)
+          });
+        }
+        added.push(name);
       }
+
       input.value = '';
-      saveState();
-      renderAll();
-      showToast('تمت إضافة ' + added.join('، ') + ' لجميع أسابيع الشهر');
+      if (added.length > 0) {
+        saveState();
+        renderAll();
+      }
+      if (added.length > 0 && skipped.length > 0) {
+        showToast('تمت إضافة: ' + added.join('، ') + ' — وتم تجاهل المكرر: ' + skipped.join('، '));
+      } else if (added.length > 0) {
+        showToast('تمت إضافة ' + added.join('، ') + ' لجميع أسابيع الشهر');
+      } else if (skipped.length > 0) {
+        showToast('الاسم موجود بالفعل: ' + skipped.join('، '));
+      }
     }
 
     function addBlankEmployeeRow() {
       var monthObj = state.months[state.currentMonth];
-      var count = getUniqueMonthEmployeeNames(monthObj).length + 1;
-      var newName = 'اسم جديد ' + count;
+      var num = 1;
+      var newName = 'اسم جديد ' + num;
+      while (hasDuplicateNormalizedNameInMonth(monthObj, newName, null)) {
+        num += 1;
+        newName = 'اسم جديد ' + num;
+      }
+      var newId = generateEmpId();
       var wKeys = ['w1', 'w2', 'w3', 'w4'];
       for (var w = 0; w < wKeys.length; w++) {
         monthObj.weeks[wKeys[w]].employees.push({
+          id: newId,
           name: newName,
           paid: false,
           weeklyAmount: 0,
@@ -1142,29 +1311,59 @@
     function updateEmployeeName(empIdx, newName) {
       var weekObj = getCurrentWeekObj();
       if (!weekObj || !weekObj.employees[empIdx]) return;
-      var oldName = weekObj.employees[empIdx].name;
+      var targetEmp = weekObj.employees[empIdx];
+      var targetId = targetEmp.id;
+      var cleaned = cleanDisplayName(newName);
+
+      if (!cleaned) {
+        showToast('لا يمكن ترك الاسم فارغاً');
+        renderAll();
+        return;
+      }
+
       var monthObj = state.months[state.currentMonth];
+      if (hasDuplicateNormalizedNameInMonth(monthObj, cleaned, targetId)) {
+        showToast('⚠️ هذا الاسم موجود بالفعل لموظف آخر، يرجى كتابة اسم مميز');
+        renderAll();
+        return;
+      }
+
       var wKeys = ['w1', 'w2', 'w3', 'w4'];
       for (var w = 0; w < wKeys.length; w++) {
         var emps = monthObj.weeks[wKeys[w]].employees;
         for (var i = 0; i < emps.length; i++) {
-          if (emps[i].name === oldName) {
-            emps[i].name = newName;
+          if (emps[i].id === targetId) {
+            emps[i].name = cleaned;
           }
         }
       }
       saveState();
       renderAll();
+      showToast('تم تحديث الاسم بنجاح دون التأثير على باقي الموظفين');
     }
 
     function deleteEmployee(empIdx) {
       var weekObj = getCurrentWeekObj();
       if (!weekObj || !weekObj.employees[empIdx]) return;
-      var removed = weekObj.employees[empIdx].name;
-      weekObj.employees.splice(empIdx, 1);
+      var targetEmp = weekObj.employees[empIdx];
+      var targetId = targetEmp.id;
+      var removedName = targetEmp.name;
+      if (!confirm('هل تريد حذف "' + removedName + '" من جميع أسابيع شهر ' + state.months[state.currentMonth].label + '؟')) return;
+
+      var monthObj = state.months[state.currentMonth];
+      var wKeys = ['w1', 'w2', 'w3', 'w4'];
+      for (var w = 0; w < wKeys.length; w++) {
+        var emps = monthObj.weeks[wKeys[w]].employees;
+        monthObj.weeks[wKeys[w]].employees = emps.filter(function(e) { return e.id !== targetId; });
+      }
+      if (monthObj.monthPaidMap) delete monthObj.monthPaidMap[targetId];
+      ensureSettlementStructure(monthObj);
+      for (var sw = 0; sw < wKeys.length; sw++) {
+        delete monthObj.settlementDeduct[wKeys[sw]][targetId];
+      }
       saveState();
       renderAll();
-      showToast('تم حذف "' + removed + '" من ' + WEEK_LABELS[state.currentWeek] + ' فقط');
+      showToast('تم حذف "' + removedName + '" من كامل أسابيع الشهر');
     }
 
     function renderPaidUnpaidBanner(paidList, unpaidList) {
@@ -1172,11 +1371,11 @@
       document.getElementById('unpaidCountBadge').textContent = unpaidList.length;
 
       var paidHtml = paidList.length > 0
-        ? paidList.map(function(n) { return '<span class="mini-badge b-ot">✓ ' + n + '</span>'; }).join(' ')
+        ? paidList.map(function(n) { return '<span class="mini-badge b-ot">✓ ' + escapeHtml(n) + '</span>'; }).join(' ')
         : '<span style="color:var(--muted); font-size:0.78rem;">لا يوجد أحد بعد</span>';
 
       var unpaidHtml = unpaidList.length > 0
-        ? unpaidList.map(function(n) { return '<span class="mini-badge b-miss">✕ ' + n + '</span>'; }).join(' ')
+        ? unpaidList.map(function(n) { return '<span class="mini-badge b-miss">✕ ' + escapeHtml(n) + '</span>'; }).join(' ')
         : '<span class="mini-badge b-ot">الكل قبض بالكامل ✅</span>';
 
       document.getElementById('paidNamesContainer').innerHTML = paidHtml;
@@ -1191,17 +1390,18 @@
 
       ensureSettlementStructure(monthObj);
 
-      var names = getUniqueMonthEmployeeNames(monthObj);
+      var empEntries = getUniqueMonthEmployees(monthObj);
       var tbody = document.getElementById('secretMoneyTableBody');
       var html = '';
 
-      for (var i = 0; i < names.length; i++) {
-        var empName = names[i];
-        var prevMonthsBalance = getBalanceUpToWeek(empName, state.currentMonth, 'w1', false);
-        var e1 = findEmployeeInWeek(monthObj.weeks.w1, empName);
-        var e2 = findEmployeeInWeek(monthObj.weeks.w2, empName);
-        var e3 = findEmployeeInWeek(monthObj.weeks.w3, empName);
-        var e4 = findEmployeeInWeek(monthObj.weeks.w4, empName);
+      for (var i = 0; i < empEntries.length; i++) {
+        var empId = empEntries[i].id;
+        var empName = empEntries[i].name;
+        var prevMonthsBalance = getBalanceUpToWeek(empId, state.currentMonth, 'w1', false);
+        var e1 = findEmployeeInWeek(monthObj.weeks.w1, empId);
+        var e2 = findEmployeeInWeek(monthObj.weeks.w2, empId);
+        var e3 = findEmployeeInWeek(monthObj.weeks.w3, empId);
+        var e4 = findEmployeeInWeek(monthObj.weeks.w4, empId);
 
         var a1 = e1 ? (Number(e1.weeklyAmount) || 0) : 0;
         var a2 = e2 ? (Number(e2.weeklyAmount) || 0) : 0;
@@ -1209,30 +1409,30 @@
         var a4 = e4 ? (Number(e4.weeklyAmount) || 0) : 0;
         var monthTotal = a1 + a2 + a3 + a4;
 
-        var d1 = Number(monthObj.settlementDeduct.w1[empName]) || 0;
-        var d2 = Number(monthObj.settlementDeduct.w2[empName]) || 0;
-        var d3 = Number(monthObj.settlementDeduct.w3[empName]) || 0;
-        var d4 = Number(monthObj.settlementDeduct.w4[empName]) || 0;
+        var d1 = Number(monthObj.settlementDeduct.w1[empId]) || 0;
+        var d2 = Number(monthObj.settlementDeduct.w2[empId]) || 0;
+        var d3 = Number(monthObj.settlementDeduct.w3[empId]) || 0;
+        var d4 = Number(monthObj.settlementDeduct.w4[empId]) || 0;
 
-        var cumulativeTotal = getCumulativeMoneyForEmployee(empName, state.currentMonth);
-        var isMonthPaid = isEmployeePaidInMonth(monthObj, empName);
+        var cumulativeTotal = getCumulativeMoneyForEmployee(empId, state.currentMonth);
+        var isMonthPaid = isEmployeePaidInMonth(monthObj, empId);
 
         html += '<tr>' +
-          '<td class="col-name"><strong>' + (i + 1) + '. ' + empName + '</strong></td>' +
+          '<td class="col-name"><strong>' + (i + 1) + '. ' + escapeHtml(empName) + '</strong></td>' +
           '<td style="background:#fefce8; font-weight:800; color:#854d0e;">' + prevMonthsBalance + ' ج.م</td>' +
-          '<td><input type="number" class="secret-money-input" value="' + (a1 || '') + '" placeholder="0" onchange="updateSecretWeekMoney(' + i + ', \'w1\', this.value)" /></td>' +
-          '<td><input type="number" class="secret-money-input" value="' + (a2 || '') + '" placeholder="0" onchange="updateSecretWeekMoney(' + i + ', \'w2\', this.value)" /></td>' +
-          '<td><input type="number" class="secret-money-input" value="' + (a3 || '') + '" placeholder="0" onchange="updateSecretWeekMoney(' + i + ', \'w3\', this.value)" /></td>' +
-          '<td><input type="number" class="secret-money-input" value="' + (a4 || '') + '" placeholder="0" onchange="updateSecretWeekMoney(' + i + ', \'w4\', this.value)" /></td>' +
+          '<td><input type="number" class="secret-money-input" value="' + (a1 || '') + '" placeholder="0" onchange="updateSecretWeekMoney(\'' + empId + '\', \'w1\', this.value)" /></td>' +
+          '<td><input type="number" class="secret-money-input" value="' + (a2 || '') + '" placeholder="0" onchange="updateSecretWeekMoney(\'' + empId + '\', \'w2\', this.value)" /></td>' +
+          '<td><input type="number" class="secret-money-input" value="' + (a3 || '') + '" placeholder="0" onchange="updateSecretWeekMoney(\'' + empId + '\', \'w3\', this.value)" /></td>' +
+          '<td><input type="number" class="secret-money-input" value="' + (a4 || '') + '" placeholder="0" onchange="updateSecretWeekMoney(\'' + empId + '\', \'w4\', this.value)" /></td>' +
           '<td style="background:#fffbeb; font-weight:900; color:#92400e;">' + monthTotal + ' ج.م</td>' +
-          '<td><input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (d1 || '') + '" placeholder="0" onchange="updateSettlementDeduct(\'w1\', \'' + empName + '\', this.value)" /></td>' +
-          '<td><input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (d2 || '') + '" placeholder="0" onchange="updateSettlementDeduct(\'w2\', \'' + empName + '\', this.value)" /></td>' +
-          '<td><input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (d3 || '') + '" placeholder="0" onchange="updateSettlementDeduct(\'w3\', \'' + empName + '\', this.value)" /></td>' +
-          '<td><input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (d4 || '') + '" placeholder="0" onchange="updateSettlementDeduct(\'w4\', \'' + empName + '\', this.value)" /></td>' +
+          '<td><input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (d1 || '') + '" placeholder="0" onchange="updateSettlementDeduct(\'w1\', \'' + empId + '\', this.value)" /></td>' +
+          '<td><input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (d2 || '') + '" placeholder="0" onchange="updateSettlementDeduct(\'w2\', \'' + empId + '\', this.value)" /></td>' +
+          '<td><input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (d3 || '') + '" placeholder="0" onchange="updateSettlementDeduct(\'w3\', \'' + empId + '\', this.value)" /></td>' +
+          '<td><input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (d4 || '') + '" placeholder="0" onchange="updateSettlementDeduct(\'w4\', \'' + empId + '\', this.value)" /></td>' +
           '<td style="background:#eff6ff; font-weight:900; color:#1e40af;">' + cumulativeTotal + ' ج.م</td>' +
           '<td>' +
             '<label class="paid-check-wrap ' + (isMonthPaid ? 'is-paid' : '') + '">' +
-              '<input type="checkbox" ' + (isMonthPaid ? 'checked' : '') + ' onchange="toggleEmployeeMonthPaid(' + i + ', this.checked)" />' +
+              '<input type="checkbox" ' + (isMonthPaid ? 'checked' : '') + ' onchange="toggleEmployeeMonthPaid(\'' + empId + '\', this.checked)" />' +
               '<span>' + (isMonthPaid ? 'تم القبض ✓' : 'لم يقبض') + '</span>' +
             '</label>' +
           '</td>' +
@@ -1243,12 +1443,12 @@
 
     function renderMonthlySummaryView(query) {
       var monthObj = state.months[state.currentMonth];
-      var names = getUniqueMonthEmployeeNames(monthObj);
+      var empEntries = getUniqueMonthEmployees(monthObj);
       var tr = document.getElementById('tableHeadRow');
       var tbody = document.getElementById('tableBody');
 
       tr.innerHTML =
-        '<th class="col-name">الاسم (' + names.length + ')</th>' +
+        '<th class="col-name">الاسم (' + empEntries.length + ')</th>' +
         '<th>الأسبوع الأول<br><small>(الصافي بعد التجميع)</small></th>' +
         '<th>الأسبوع الثاني<br><small>(الصافي بعد التجميع)</small></th>' +
         '<th>الأسبوع الثالث<br><small>(الصافي بعد التجميع)</small></th>' +
@@ -1263,14 +1463,15 @@
       var grandDays = 0, grandRemHours = 0, grandDeduct = 0;
       var paidNames = [], unpaidNames = [];
 
-      for (var idx = 0; idx < names.length; idx++) {
-        var empName = names[idx];
-        var mSum = calculateEmployeeMonthSummary(empName, monthObj, state.config);
+      for (var idx = 0; idx < empEntries.length; idx++) {
+        var empId = empEntries[idx].id;
+        var empName = empEntries[idx].name;
+        var mSum = calculateEmployeeMonthSummary(empId, monthObj, state.config);
         grandDays += mSum.presentDays;
         grandRemHours += mSum.remainingHoursMins;
         grandDeduct += mSum.totalDeductMins;
 
-        var isMonthPaid = isEmployeePaidInMonth(monthObj, empName);
+        var isMonthPaid = isEmployeePaidInMonth(monthObj, empId);
         if (isMonthPaid) {
           paidNames.push(empName);
         } else {
@@ -1294,13 +1495,13 @@
           '</td>';
         }
 
-        var cumulativeMoney = getCumulativeMoneyForEmployee(empName, state.currentMonth);
-        var deductVal = getMonthSettlementDeductTotal(monthObj, empName);
+        var cumulativeMoney = getCumulativeMoneyForEmployee(empId, state.currentMonth);
+        var deductVal = getMonthSettlementDeductTotal(monthObj, empId);
 
         rowsHtml += '<tr>' +
           '<td class="col-name"><div class="emp-row-box">' +
             '<span class="emp-num">' + (idx + 1) + '</span>' +
-            '<strong style="font-size:0.9rem; padding:4px;">' + empName + '</strong>' +
+            '<strong style="font-size:0.9rem; padding:4px;">' + escapeHtml(empName) + '</strong>' +
           '</div></td>' +
           wCells +
           '<td class="summary-cell">' +
@@ -1319,7 +1520,7 @@
           '</div></td>' +
           '<td class="summary-cell">' +
             '<label class="paid-check-wrap ' + (isMonthPaid ? 'is-paid' : '') + '">' +
-              '<input type="checkbox" ' + (isMonthPaid ? 'checked' : '') + ' onchange="toggleEmployeeMonthPaid(' + idx + ', this.checked)" />' +
+              '<input type="checkbox" ' + (isMonthPaid ? 'checked' : '') + ' onchange="toggleEmployeeMonthPaid(\'' + empId + '\', this.checked)" />' +
               '<span>' + (isMonthPaid ? 'تم القبض ✓' : 'لم يقبض ✕') + '</span>' +
             '</label>' +
             (mSum.paidWeeksCount > 0 ? '<div class="sub-detail" style="color:#047857;">قبض في ' + mSum.paidWeeksCount + ' أسابيع</div>' : '') +
@@ -1336,7 +1537,7 @@
 
       tbody.innerHTML = rowsHtml;
       document.getElementById('kpiTitlePeriod').textContent = monthObj.label + ' (الشهر كامل)';
-      document.getElementById('kpiEmpCount').textContent = names.length + ' موظف';
+      document.getElementById('kpiEmpCount').textContent = empEntries.length + ' موظف';
       document.getElementById('kpiTotalDays').textContent = grandDays + ' يوم';
       document.getElementById('kpiTotalPartialHours').textContent = formatMins(grandRemHours);
       document.getElementById('kpiTotalExit').textContent = formatMins(grandDeduct);
@@ -1391,9 +1592,9 @@
         var isPaidWeek = Boolean(emp.paid);
         var weekMoney = Number(emp.weeklyAmount) || 0;
         ensureSettlementStructure(monthObj);
-        var weekDeduct = Number(monthObj.settlementDeduct[state.currentWeek][emp.name]) || 0;
-        var carriedOver = getBalanceUpToWeek(emp.name, state.currentMonth, state.currentWeek, false);
-        var netRunningBalance = getBalanceUpToWeek(emp.name, state.currentMonth, state.currentWeek, true);
+        var weekDeduct = Number(monthObj.settlementDeduct[state.currentWeek][emp.id]) || 0;
+        var carriedOver = getBalanceUpToWeek(emp.id, state.currentMonth, state.currentWeek, false);
+        var netRunningBalance = getBalanceUpToWeek(emp.id, state.currentMonth, state.currentWeek, true);
 
         if (isPaidWeek) {
           paidNames.push(emp.name);
@@ -1432,7 +1633,7 @@
             if (calc.exitMins > 0) {
               badges += '<span class="mini-badge b-exit">🚪 خرج وسط اليوم: -' + formatMins(calc.exitMins) + '</span>';
             }
-            if (dayData.note) badges += '<span class="mini-badge b-note">' + dayData.note + '</span>';
+            if (dayData.note) badges += '<span class="mini-badge b-note">' + escapeHtml(dayData.note) + '</span>';
           }
 
           if (calc.manualDeductMins > 0) {
@@ -1475,8 +1676,8 @@
         rowsHtml += '<tr>' +
           '<td class="col-name"><div class="emp-row-box">' +
             '<span class="emp-num">' + (empIdx + 1) + '</span>' +
-            '<input class="emp-name-input" type="text" value="' + emp.name + '" onchange="updateEmployeeName(' + empIdx + ', this.value)" />' +
-            '<button class="btn-del-mini no-print" onclick="deleteEmployee(' + empIdx + ')" title="حذف الاسم من هذا الأسبوع فقط">✕</button>' +
+            '<input class="emp-name-input" type="text" value="' + escapeHtml(emp.name) + '" onchange="updateEmployeeName(' + empIdx + ', this.value)" />' +
+            '<button class="btn-del-mini no-print" onclick="deleteEmployee(' + empIdx + ')" title="حذف الاسم من أسابيع الشهر">✕</button>' +
           '</div></td>' +
           cellsHtml +
           '<td class="summary-cell">' +
@@ -1509,7 +1710,7 @@
                 '<div class="perm-drawer-head"><span>💰 إضافة مبلغ هذا الأسبوع:</span></div>' +
                 '<input type="number" class="secret-money-input" value="' + (weekMoney || '') + '" placeholder="0 ج.م" onchange="updateEmployeeWeekMoney(' + empIdx + ', null, this.value)" />' +
                 '<div class="perm-drawer-head" style="margin-top:4px;"><span>✂️ سداد / خصم:</span></div>' +
-                '<input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (weekDeduct || '') + '" placeholder="0 ج.م" onchange="updateSettlementDeduct(\'' + state.currentWeek + '\', \'' + emp.name + '\', this.value)" />' +
+                '<input type="number" class="secret-money-input" style="border-color:#f43f5e;" value="' + (weekDeduct || '') + '" placeholder="0 ج.م" onchange="updateSettlementDeduct(\'' + state.currentWeek + '\', \'' + emp.id + '\', this.value)" />' +
                 '<div style="font-size:0.76rem; color:#1e40af; font-weight:900; margin-top:4px;">الرصيد المرحّل: ' + netRunningBalance + ' ج.م</div>' +
               '</div>' +
             '</div>' +
@@ -1552,27 +1753,27 @@
           var cDay = w.perDay[dk];
           var deductNote = cDay.manualDeductMins > 0 ? (' [خصم ' + formatMins(cDay.manualDeductMins) + ']') : '';
           if (!dd.present) {
-            dayCols.push('"غائب' + deductNote + '"');
+            dayCols.push(csvCell('غائب' + deductNote));
           } else {
             var exitNote = cDay.exitMins > 0 ? (' [خرج ' + formatMins(cDay.exitMins) + ']') : '';
             if (cDay.isHoursOnly) {
-              dayCols.push('"ساعات: ' + formatMins(cDay.workedMins) + exitNote + deductNote + '"');
+              dayCols.push(csvCell('ساعات: ' + formatMins(cDay.workedMins) + exitNote + deductNote));
             } else {
-              dayCols.push('"يوم كامل (' + dd.inTime + '-' + dd.outTime + ')' + exitNote + deductNote + '"');
+              dayCols.push(csvCell('يوم كامل (' + dd.inTime + '-' + dd.outTime + ')' + exitNote + deductNote));
             }
           }
         }
         csv += [
           idx + 1,
-          '"' + emp.name + '"',
+          csvCell(emp.name),
           dayCols.join(','),
           w.presentDays,
-          '"' + formatMins(w.remainingHoursMins) + '"',
-          '"' + formatMins(w.totalEarnedHoursMins) + '"',
-          '"' + formatMins(w.totalDeductMins) + '"',
-          '"' + w.finalNetLabel + '"',
-          '"' + w.deductionSourceText + '"',
-          '"' + (emp.paid ? 'تم القبض' : 'لم يقبض') + '"',
+          csvCell(formatMins(w.remainingHoursMins)),
+          csvCell(formatMins(w.totalEarnedHoursMins)),
+          csvCell(formatMins(w.totalDeductMins)),
+          csvCell(w.finalNetLabel),
+          csvCell(w.deductionSourceText),
+          csvCell(emp.paid ? 'تم القبض' : 'لم يقبض'),
           Number(emp.weeklyAmount) || 0
         ].join(',') + nl;
       }
@@ -1593,26 +1794,27 @@
       csv += '=== ملخص الشهر التجميعي (حصيلة الـ 4 أسابيع) ===' + nl;
       csv += 'م,الاسم,الأسبوع 1,الأسبوع 2,الأسبوع 3,الأسبوع 4,إجمالي الأيام (بعد تجميع الـ 10 س),صافي الساعات الزائدة,إجمالي الخروج والتأخير والخصم بالشهر,الناتج النهائي للشهر,تفاصيل الخصم,تم القبض بالشهر,إجمالي مبالغ الشهر,إجمالي خصم التسوية,الصافي التراكمي' + nl;
 
-      var names = getUniqueMonthEmployeeNames(monthObj);
-      for (var i = 0; i < names.length; i++) {
-        var empName = names[i];
-        var mSum = calculateEmployeeMonthSummary(empName, monthObj, state.config);
-        var isPaidM = isEmployeePaidInMonth(monthObj, empName);
-        var deductVal = getMonthSettlementDeductTotal(monthObj, empName);
-        var cumTotal = getCumulativeMoneyForEmployee(empName, state.currentMonth);
+      var empEntries = getUniqueMonthEmployees(monthObj);
+      for (var i = 0; i < empEntries.length; i++) {
+        var empId = empEntries[i].id;
+        var empName = empEntries[i].name;
+        var mSum = calculateEmployeeMonthSummary(empId, monthObj, state.config);
+        var isPaidM = isEmployeePaidInMonth(monthObj, empId);
+        var deductVal = getMonthSettlementDeductTotal(monthObj, empId);
+        var cumTotal = getCumulativeMoneyForEmployee(empId, state.currentMonth);
         csv += [
           i + 1,
-          '"' + empName + '"',
-          '"' + mSum.weeksBreakdown.w1.finalNetLabel + '"',
-          '"' + mSum.weeksBreakdown.w2.finalNetLabel + '"',
-          '"' + mSum.weeksBreakdown.w3.finalNetLabel + '"',
-          '"' + mSum.weeksBreakdown.w4.finalNetLabel + '"',
+          csvCell(empName),
+          csvCell(mSum.weeksBreakdown.w1.finalNetLabel),
+          csvCell(mSum.weeksBreakdown.w2.finalNetLabel),
+          csvCell(mSum.weeksBreakdown.w3.finalNetLabel),
+          csvCell(mSum.weeksBreakdown.w4.finalNetLabel),
           mSum.presentDays,
-          '"' + formatMins(mSum.remainingHoursMins) + '"',
-          '"' + formatMins(mSum.totalDeductMins) + '"',
-          '"' + mSum.finalNetLabel + '"',
-          '"' + mSum.deductionSourceText + '"',
-          '"' + (isPaidM ? 'تم القبض' : 'لم يقبض') + '"',
+          csvCell(formatMins(mSum.remainingHoursMins)),
+          csvCell(formatMins(mSum.totalDeductMins)),
+          csvCell(mSum.finalNetLabel),
+          csvCell(mSum.deductionSourceText),
+          csvCell(isPaidM ? 'تم القبض' : 'لم يقبض'),
           mSum.totalMonthAmount,
           deductVal,
           cumTotal
@@ -1646,10 +1848,8 @@
           var parsed = JSON.parse(e.target.result);
           if (parsed && parsed.months) {
             state = parsed;
-            var mKeys = Object.keys(state.months);
-            for (var i = 0; i < mKeys.length; i++) {
-              ensureSettlementStructure(state.months[mKeys[i]]);
-            }
+            if (!state.config) state.config = { start: '08:00', end: '18:00', graceMinutes: 0, hoursThreshold: 8 };
+            migrateStateIds();
             ensureAllDaysExist();
             saveState();
             syncConfigInputs();
