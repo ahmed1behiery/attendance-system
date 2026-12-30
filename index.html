@@ -1737,3 +1737,154 @@
       renderPaidUnpaidBanner(paidNames, unpaidNames);
       renderSecretMoneyTable();
     }
+
+    function exportCurrentWeekCSV() {
+      var monthObj = state.months[state.currentMonth];
+      var weekObj = getCurrentWeekObj();
+      var wLabel = WEEK_LABELS[state.currentWeek === 'summary' ? 'w1' : state.currentWeek];
+      var nl = String.fromCharCode(10);
+      var bom = String.fromCharCode(0xFEFF);
+
+      var csv = bom + 'الشهر: ' + monthObj.label + ' - ' + wLabel + nl;
+      csv += 'م,الاسم,السبت,الأحد,الاثنين,الثلاثاء,الأربعاء,الخميس,الجمعة,قائمة الأيام (بعد تجميع الـ 10 س),قائمة الساعات الزائدة,إجمالي الساعات قبل التجميع,إجمالي الخروج والتأخير والخصم,الناتج النهائي للأسبوع,طريقة الخصم,تم القبض,المبلغ المالي' + nl;
+
+      for (var idx = 0; idx < weekObj.employees.length; idx++) {
+        var emp = weekObj.employees[idx];
+        var w = calculateEmployeeWeek(emp, state.config);
+        var dayCols = [];
+        for (var d = 0; d < DAYS.length; d++) {
+          var dk = DAYS[d].key;
+          var dd = emp.days[dk];
+          var cDay = w.perDay[dk];
+          var deductNote = cDay.manualDeductMins > 0 ? (' [خصم ' + formatMins(cDay.manualDeductMins) + ']') : '';
+          if (!dd.present) {
+            dayCols.push(csvCell('غائب' + deductNote));
+          } else {
+            var exitNote = cDay.exitMins > 0 ? (' [خرج ' + formatMins(cDay.exitMins) + ']') : '';
+            if (cDay.isHoursOnly) {
+              dayCols.push(csvCell('ساعات: ' + formatMins(cDay.workedMins) + exitNote + deductNote));
+            } else {
+              dayCols.push(csvCell('يوم كامل (' + dd.inTime + '-' + dd.outTime + ')' + exitNote + deductNote));
+            }
+          }
+        }
+        csv += [
+          idx + 1,
+          csvCell(emp.name),
+          dayCols.join(','),
+          w.presentDays,
+          csvCell(formatMins(w.remainingHoursMins)),
+          csvCell(formatMins(w.totalEarnedHoursMins)),
+          csvCell(formatMins(w.totalDeductMins)),
+          csvCell(w.finalNetLabel),
+          csvCell(w.deductionSourceText),
+          csvCell(emp.paid ? 'تم القبض' : 'لم يقبض'),
+          Number(emp.weeklyAmount) || 0
+        ].join(',') + nl;
+      }
+
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'كشف_' + monthObj.label + '_' + wLabel + '.csv';
+      a.click();
+    }
+
+    function exportFullMonthExcel() {
+      var monthObj = state.months[state.currentMonth];
+      var nl = String.fromCharCode(10);
+      var bom = String.fromCharCode(0xFEFF);
+      var csv = bom + 'تقرير الشهر الكامل: ' + monthObj.label + ' (' + monthObj.key + ')' + nl + nl;
+
+      csv += '=== ملخص الشهر التجميعي (حصيلة الـ 4 أسابيع) ===' + nl;
+      csv += 'م,الاسم,الأسبوع 1,الأسبوع 2,الأسبوع 3,الأسبوع 4,إجمالي الأيام (بعد تجميع الـ 10 س),صافي الساعات الزائدة,إجمالي الخروج والتأخير والخصم بالشهر,الناتج النهائي للشهر,تفاصيل الخصم,تم القبض بالشهر,إجمالي مبالغ الشهر,إجمالي خصم التسوية,الصافي التراكمي' + nl;
+
+      var empEntries = getUniqueMonthEmployees(monthObj);
+      for (var i = 0; i < empEntries.length; i++) {
+        var empId = empEntries[i].id;
+        var empName = empEntries[i].name;
+        var mSum = calculateEmployeeMonthSummary(empId, monthObj, state.config);
+        var isPaidM = isEmployeePaidInMonth(monthObj, empId);
+        var deductVal = getMonthSettlementDeductTotal(monthObj, empId);
+        var cumTotal = getCumulativeMoneyForEmployee(empId, state.currentMonth);
+        csv += [
+          i + 1,
+          csvCell(empName),
+          csvCell(mSum.weeksBreakdown.w1.finalNetLabel),
+          csvCell(mSum.weeksBreakdown.w2.finalNetLabel),
+          csvCell(mSum.weeksBreakdown.w3.finalNetLabel),
+          csvCell(mSum.weeksBreakdown.w4.finalNetLabel),
+          mSum.presentDays,
+          csvCell(formatMins(mSum.remainingHoursMins)),
+          csvCell(formatMins(mSum.totalDeductMins)),
+          csvCell(mSum.finalNetLabel),
+          csvCell(mSum.deductionSourceText),
+          csvCell(isPaidM ? 'تم القبض' : 'لم يقبض'),
+          mSum.totalMonthAmount,
+          deductVal,
+          cumTotal
+        ].join(',') + nl;
+      }
+
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'شيت_شهر_' + monthObj.label + '_كامل_بالأسابيع.csv';
+      a.click();
+      showToast('تم تصدير شيت الشهر الكامل بنجاح');
+    }
+
+    function downloadBackupFile() {
+      var dataStr = JSON.stringify(state, null, 2);
+      var blob = new Blob([dataStr], { type: 'application/json;charset=utf-8;' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'أرشيف_الحضور_كل_الشهور.json';
+      a.click();
+      showToast('تم تحميل ملف الأرشيف للاحتفاظ به على جهازك');
+    }
+
+    function importBackupFile(event) {
+      var file = event.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          var parsed = JSON.parse(e.target.result);
+          if (parsed && parsed.months) {
+            state = parsed;
+            if (!state.config) state.config = { start: '08:00', end: '18:00', graceMinutes: 0, hoursThreshold: 8 };
+            migrateStateIds();
+            ensureAllDaysExist();
+            saveState();
+            syncConfigInputs();
+            renderMonthSelector();
+            updateWeekTabsUI();
+            renderAll();
+            showToast('تم استرجاع أرشيف الشهور بنجاح!');
+          } else {
+            showToast('ملف غير صالح');
+          }
+        } catch (err) {
+          showToast('حدث خطأ أثناء قراءة الملف');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    function initApp() {
+      loadState();
+      renderMonthSelector();
+      updateWeekTabsUI();
+      renderAll();
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
